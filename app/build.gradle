@@ -2,12 +2,12 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.infend.gtamodmanager'
     compileSdk 35
-    defaultConfig { applicationId 'com.infend.gtamodmanager'; minSdk 30; targetSdk 35; versionCode 7; versionName '0.2.5' }
+    defaultConfig { applicationId 'com.infend.gtamodmanager'; minSdk 30; targetSdk 35; versionCode 8; versionName '0.2.6' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
 android {
-    buildFeatures { buildConfig true }
+    buildFeatures { buildConfig true; aidl true }
     packaging { resources { excludes += ['META-INF/LICENSE*','META-INF/NOTICE*','META-INF/DEPENDENCIES'] } }
     signingConfigs {
         if (System.getenv('GMM_KEYSTORE')) {
@@ -30,3 +30,5 @@ dependencies {
 }
 
 dependencies { implementation 'androidx.work:work-runtime:2.10.1' }
+
+dependencies { implementation 'dev.rikka.shizuku:api:13.1.5'; implementation 'dev.rikka.shizuku:provider:13.1.5' }
