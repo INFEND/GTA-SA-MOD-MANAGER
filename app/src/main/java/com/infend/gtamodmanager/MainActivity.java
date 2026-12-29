@@ -19,7 +19,7 @@ import java.util.concurrent.*;
 
 public final class MainActivity extends Activity {
     private static final int PICK=100, SAVE_IMPORT=101, SAVE_EXPORT=102;
-    private File exportSave;
+    private File exportSave, pendingInstall; private Updates.Control updateControl;
     private static final String ROOT="/storage/emulated/0/GTASA";
     private static final String[] COLORS={"#72E0A0","#00E5FF","#64B5F6","#448AFF","#9575CD","#B388FF","#E040FB","#F06292","#FF4081","#FF5252","#FF7043","#FFAB40","#FFD740","#FFFF00","#C6FF00","#76FF03","#00E676","#1DE9B6","#26A69A","#80CBC4","#B0BEC5","#FFFFFF","#BCAAA4","#FFCCBC"};
     private static final String[] NAMES={"Мятный","Циан","Небесный","Синий","Лавандовый","Фиолетовый","Пурпурный","Розовый","Фуксия","Красный","Коралловый","Оранжевый","Янтарный","Жёлтый","Лайм","Салатовый","Зелёный","Бирюзовый","Морская волна","Аквамарин","Стальной","Белый","Кофейный","Персиковый"};
@@ -27,8 +27,8 @@ public final class MainActivity extends Activity {
     private LinearLayout body; private int accent; private boolean busy; private boolean inactive; private boolean alive=true;
     private final Handler ui=new Handler(Looper.getMainLooper());
     @Override public void onCreate(Bundle saved){super.onCreate(saved);render();UpdateWorker.schedule(this);}
-    @Override protected void onResume(){super.onResume();if(!busy&&body!=null)render();}
-    @Override protected void onDestroy(){alive=false;worker.shutdown();super.onDestroy();}
+    @Override protected void onResume(){super.onResume();if(!busy&&body!=null)render();if(pendingInstall!=null&&getPackageManager().canRequestPackageInstalls()){File apk=pendingInstall;pendingInstall=null;try{Updates.install(this,apk);}catch(Exception e){alert(message(e));}}}
+    @Override protected void onDestroy(){alive=false;if(updateControl!=null)updateControl.action=1;worker.shutdown();super.onDestroy();}
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private boolean access(){return Environment.isExternalStorageManager();}
     private ModEngine engine()throws IOException{if(!access())throw new IOException("Выдай доступ ко всем файлам");return new ModEngine(Paths.get(ROOT));}
@@ -87,11 +87,36 @@ public final class MainActivity extends Activity {
         }).setNegativeButton("Закрыть",null).show();
     }
     private void checkUpdate(){
-        busy=true;ProgressDialog p=ProgressDialog.show(this,"Обновления","Проверка GitHub…",true,false);worker.execute(()->{try{Updates.Release r=Updates.latest();ui.post(()->{if(!alive)return;p.dismiss();busy=false;if(r==null){alert("Подписанных релизов пока нет");return;}if(!Updates.newer(r.tag,BuildConfig.VERSION_NAME)){alert("Установлена актуальная версия");return;}new AlertDialog.Builder(this).setTitle("Доступно "+r.tag).setMessage("Проверяются SHA-256, пакет и подпись APK.").setNegativeButton("Отмена",null).setPositiveButton("Скачать",(d,w)->downloadUpdate(r)).show();});}catch(Exception e){ui.post(()->{if(alive){p.dismiss();busy=false;alert(message(e));}});}});
+        busy=true;ProgressDialog p=ProgressDialog.show(this,"Обновления","Проверка GitHub…",true,false);worker.execute(()->{try{Updates.Release r=Updates.latest();ui.post(()->{if(!alive)return;p.dismiss();busy=false;if(r==null){alert("Подписанных релизов пока нет");return;}if(!Updates.newer(r.tag,BuildConfig.VERSION_NAME)){alert("Установлена актуальная версия");return;}new AlertDialog.Builder(this).setTitle("Доступно "+r.tag).setMessage("Размер: "+formatBytes(r.size)+"\nСкачано ранее: "+formatBytes(Updates.saved(this,r))+"\nПроверяются SHA-256, пакет и подпись APK.").setNegativeButton("Отмена",null).setPositiveButton("Скачать",(d,w)->downloadUpdate(r)).show();});}catch(Exception e){ui.post(()->{if(alive){p.dismiss();busy=false;alert(message(e));}});}});
     }
+    private String formatBytes(long size){return String.format(Locale.ROOT,"%.2f МБ",size/1048576.0);}
     private void downloadUpdate(Updates.Release r){
-        if(!getPackageManager().canRequestPackageInstalls()){startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));return;}
-        busy=true;ProgressDialog p=ProgressDialog.show(this,"Обновление","Загрузка и проверка APK…",true,false);worker.execute(()->{try{File apk=Updates.download(this,r);ui.post(()->{if(alive){p.dismiss();busy=false;try{Updates.install(this,apk);}catch(Exception e){alert(message(e));}}});}catch(Exception e){ui.post(()->{if(alive){p.dismiss();busy=false;alert(message(e));}});}});
+        if(busy)return;
+        busy=true;Updates.Control control=new Updates.Control();updateControl=control;
+        ProgressDialog p=new ProgressDialog(this);p.setTitle("Обновление "+r.tag);p.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);p.setMax(100);p.setCancelable(false);p.setMessage("Подключение…");
+        p.setButton(DialogInterface.BUTTON_NEGATIVE,"Пауза",(DialogInterface.OnClickListener)null);
+        p.setButton(DialogInterface.BUTTON_NEUTRAL,"Отменить",(DialogInterface.OnClickListener)null);p.show();
+        p.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener(v->{control.action=1;p.setMessage("Приостановка…");p.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(false);});
+        p.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v->{control.action=2;p.setMessage("Отмена…");p.getButton(DialogInterface.BUTTON_NEUTRAL).setEnabled(false);p.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(false);});
+        worker.execute(()->{
+            long[] last={0};try{
+                File apk=Updates.download(this,r,control,(done,total,stage)->{
+                    long now=android.os.SystemClock.elapsedRealtime();if(now-last[0]<200&&done<total)return;last[0]=now;
+                    ui.post(()->{if(alive&&control.action==0){p.setProgress((int)(done*100/total));p.setMessage(stage+"\n"+formatBytes(done)+" / "+formatBytes(total));}});
+                });
+                ui.post(()->{if(!alive)return;p.dismiss();busy=false;updateControl=null;if(control.action==0)installUpdate(apk);else alert("Загрузка остановлена");});
+            }catch(Exception e){ui.post(()->{if(!alive)return;p.dismiss();busy=false;updateControl=null;
+                if(control.action==2){alert("Загрузка отменена");return;}
+                String status=control.action==1?"Загрузка приостановлена":message(e);
+                new AlertDialog.Builder(this).setTitle(status).setMessage("Сохранено: "+formatBytes(Updates.saved(this,r))).setNegativeButton("Закрыть",null).setNeutralButton("Удалить загрузку",(d,w)->{try{Updates.discard(this,r);}catch(Exception ex){alert(message(ex));}}).setPositiveButton("Продолжить",(d,w)->downloadUpdate(r)).show();
+            });}
+        });
+    }
+    private void installUpdate(File apk){
+        if(!getPackageManager().canRequestPackageInstalls()){
+            pendingInstall=apk;
+            try{startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception e){pendingInstall=null;alert(message(e));}
+        }else try{Updates.install(this,apk);}catch(Exception e){alert(message(e));}
     }
     private void confirmToggle(String n,boolean state){new AlertDialog.Builder(this).setTitle(state?"Включить мод?":"Отключить мод?").setMessage(n+"\nПеред изменением полностью закрой GTA.").setNegativeButton("Отмена",null).setPositiveButton("GTA закрыта",(d,w)->run("Перемещение",()->{engine().toggle(n,state);return "Готово. Перезапусти GTA.";})).show();}
     private interface Job{String execute()throws Exception;}

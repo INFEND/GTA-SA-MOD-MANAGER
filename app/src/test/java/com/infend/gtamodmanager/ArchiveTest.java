@@ -14,4 +14,6 @@ public class ArchiveTest {
  }
  @Test public void rejectsTraversal()throws Exception{try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(new ByteArrayOutputStream())){ArchiveSupport.Writer w=new ArchiveSupport.Writer(z);try{w.start("../escape.dff",false,1);fail();}catch(IOException expected){}}}
  @Test public void versions(){assertTrue(Updates.newer("v0.2.0","0.1.0"));assertFalse(Updates.newer("v0.1.0","0.1.0"));assertFalse(Updates.newer("v0.1.9","0.2.0"));}
+ @Test public void resumeRange(){assertTrue(Updates.validRange("bytes 50-99/100",50,100));assertFalse(Updates.validRange("bytes 0-99/100",50,100));assertFalse(Updates.validRange("bytes 50-98/100",50,100));assertFalse(Updates.validRange(null,50,100));}
+ @Test public void pauseAndCancel()throws Exception{Updates.Control c=new Updates.Control();c.check();for(int n:new int[]{1,2}){c.action=n;try{c.check();fail();}catch(InterruptedIOException expected){}}}
 }
