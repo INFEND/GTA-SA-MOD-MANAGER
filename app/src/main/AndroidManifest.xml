@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <queries><package android:name="com.rockstargames.gtasa"/></queries>
     <application android:label="GTA SA MOD MANAGER" android:theme="@style/AppTheme" android:allowBackup="false" android:usesCleartextTraffic="false">
