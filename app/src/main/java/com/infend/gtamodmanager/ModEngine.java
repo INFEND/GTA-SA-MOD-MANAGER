@@ -64,6 +64,21 @@ public final class ModEngine {
         Set<String> names=new HashSet<>();for(String file:p.files){String n=Paths.get(file).getFileName().toString().toLowerCase(Locale.ROOT);if(!names.add(n))p.conflicts.add("Повтор имени внутри архива: "+file);}
         try(var paths=Files.walk(mods)){Iterator<Path> it=paths.iterator();while(it.hasNext()){Path x=it.next();Path r=mods.relativize(x);if(r.getNameCount()<2||r.getName(0).toString().startsWith("."))continue;if(Files.isRegularFile(x,LinkOption.NOFOLLOW_LINKS)&&names.contains(x.getFileName().toString().toLowerCase(Locale.ROOT)))p.conflicts.add(r.toString());}}
     }
+    public String conflictAudit()throws IOException{
+        Map<String,List<String>> map=new TreeMap<>();int count=0;
+        try(var paths=Files.walk(mods)){for(Path x:(Iterable<Path>)paths::iterator){Path rel=mods.relativize(x);if(rel.getNameCount()<2||rel.getName(0).toString().startsWith(".")||rel.getName(0).toString().equalsIgnoreCase("CLEO")||!Files.isRegularFile(x,LinkOption.NOFOLLOW_LINKS))continue;
+          if(++count>100000)throw new IOException("Лимит проверки 100000 файлов");
+          String name=x.getFileName().toString();if(!SAFE.contains(extension(name))||docs(name))continue;
+          map.computeIfAbsent(name.toLowerCase(Locale.ROOT),k->new ArrayList<>()).add(rel.toString());}}
+        StringBuilder report=new StringBuilder();int groups=0;
+        for(var entry:map.entrySet()){if(entry.getValue().size()<2)continue;groups++;if(groups<=100){report.append(entry.getKey()).append(" (").append(entry.getValue().size()).append(")\n");int n=0;for(String x:entry.getValue()){if(n++>=10){report.append("  …\n");break;}report.append("  ").append(x).append('\n');}report.append('\n');}}
+        return "Проверено файлов: "+count+"\nСовпадающих имён: "+groups+"\nСовпадение имени не всегда означает конфликт. Приоритет загрузчика не определяется.\n\n"+report+(groups>100?"… показаны первые 100 групп":"");
+    }
+    public String disableManaged()throws IOException{
+        int done=0;List<String> errors=new ArrayList<>();
+        for(String n:list(false)){if(!n.startsWith(PREFIX))continue;try{toggle(n,false);done++;}catch(IOException e){errors.add(n+": "+e.getMessage());}}
+        return "Отключено управляемых модов: "+done+"\nВнешние моды и CLEO не затронуты.\n"+String.join("\n",errors);
+    }
     public String install(Plan p)throws IOException{
         if(!p.canInstall()||!p.dir.getParent().equals(staging)||!Files.isDirectory(p.dir,LinkOption.NOFOLLOW_LINKS))throw new IOException("Установка заблокирована");
         String id=PREFIX+p.name+"_"+UUID.randomUUID().toString().substring(0,8);Path target=mods.resolve(id);move(p.dir,target);return id;

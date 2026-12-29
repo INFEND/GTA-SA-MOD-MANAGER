@@ -9,7 +9,13 @@ import com.github.junrar.rarfile.FileHeader;
 final class ArchiveSupport {
  static ModEngine.Plan analyze(ModEngine e,InputStream in,String name)throws IOException{
     String ext=ModEngine.extension(name);if(!ext.equals("rar")&&!ext.equals("7z"))return e.analyze(in,name);
-    Path work=Files.createTempDirectory(e.staging,"archive-");
+    return withZip(e.staging,in,name,normalized->e.analyze(normalized,name.substring(0,name.length()-ext.length())+"zip"));
+ }
+ interface ZipJob<T>{T read(InputStream zip)throws IOException;}
+ static <T> T withZip(Path staging,InputStream in,String name,ZipJob<T> job)throws IOException{
+    String ext=ModEngine.extension(name);if(ext.equals("zip"))return job.read(in);
+    if(!ext.equals("rar")&&!ext.equals("7z"))throw new IOException("Неизвестный формат архива");
+    Path work=Files.createTempDirectory(staging,"archive-");
     try {
       Path source=work.resolve("source."+ext),zip=work.resolve("normalized.zip");
       try(OutputStream o=Files.newOutputStream(source)){copy(in,o,ModEngine.LIMIT);}
@@ -31,7 +37,7 @@ final class ArchiveSupport {
           }catch(Exception ex){throw new IOException("RAR: "+ex.getMessage(),ex);}
         }
       }
-      try(InputStream normalized=Files.newInputStream(zip)){return e.analyze(normalized,name.substring(0,name.length()-ext.length())+"zip");}
+      try(InputStream normalized=Files.newInputStream(zip)){return job.read(normalized);}
     }finally{ModEngine.deleteTree(work);}
  }
  static void copy(InputStream in,OutputStream out,long max)throws IOException{

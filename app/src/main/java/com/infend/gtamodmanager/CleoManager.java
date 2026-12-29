@@ -34,8 +34,40 @@ final class CleoManager {
    try{
       long total=0;try(OutputStream out=Files.newOutputStream(p)){byte[] b=new byte[65536];int k;while((k=in.read(b))!=-1){total+=k;if(total>LIMIT)throw new IOException("Лимит 16 МБ");out.write(b,0,k);}}
       if(total==0)throw new IOException("Пустой файл");
-      ModEngine.move(p,saved.resolve(n));enable(n);
+      ModEngine.move(p,saved.resolve(n));try{enable(n);}catch(IOException e){try{Files.deleteIfExists(saved.resolve(n));}catch(IOException cleanup){e.addSuppressed(cleanup);}throw e;}
    }finally{Files.deleteIfExists(p);}
+ }
+ List<String> importArchive(String raw,InputStream in)throws IOException{
+   return ArchiveSupport.withZip(temp,in,raw,this::importZip);
+ }
+ List<String> importZip(InputStream in)throws IOException{
+   Path stage=Files.createTempDirectory(temp,"batch-");List<String> names=new ArrayList<>(),installed=new ArrayList<>();Set<String> seen=new HashSet<>(),paths=new HashSet<>();long total=0;int count=0;
+   try{
+     try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new BufferedInputStream(in))){
+       java.util.zip.ZipEntry entry;
+       while((entry=zip.getNextEntry())!=null){
+         if(++count>10000)throw new IOException("Слишком много записей");
+         String rel=ModEngine.safePath(entry.getName());
+         if(!paths.add(rel.toLowerCase(Locale.ROOT)))throw new IOException("Повтор пути: "+rel);
+         if(entry.isDirectory()){if(zip.read()!=-1)throw new IOException("Некорректная папка");zip.closeEntry();continue;}
+         String n=rel.substring(rel.lastIndexOf('/')+1);String ext=ModEngine.extension(n);
+         boolean script=TYPES.contains(ext);
+         if(!script&&!ModEngine.docs(rel)&&!Set.of("txt","md","pdf","jpg","jpeg","png","webp").contains(ext))throw new IOException("Архив содержит неподдерживаемый файл: "+rel+"; смешанные моды установи отдельно");
+         if(script){name(n);if(!seen.add(n.toLowerCase(Locale.ROOT))||existing(active,n)!=null||existing(saved,n)!=null)throw new IOException("Конфликт имени: "+n);if(names.size()>=100)throw new IOException("Не более 100 скриптов");names.add(n);}
+         long bytes=0;try(OutputStream out=script?Files.newOutputStream(stage.resolve(n),StandardOpenOption.CREATE_NEW):OutputStream.nullOutputStream()){
+           byte[] b=new byte[65536];int k;while((k=zip.read(b))!=-1){bytes+=k;total+=k;if(bytes>LIMIT||total>128L*1024*1024)throw new IOException("Лимит архива CLEO: 16 МБ/файл, 128 МБ всего");out.write(b,0,k);}
+         }
+         if(script&&bytes==0)throw new IOException("Пустой файл: "+n);zip.closeEntry();
+       }
+     }
+     if(names.isEmpty())throw new IOException("В архиве нет скриптов CLEO");
+     for(String n:names){try(InputStream file=Files.newInputStream(stage.resolve(n))){importFile(n,file);}installed.add(n);}
+     return List.copyOf(installed);
+   }catch(IOException|RuntimeException ex){
+     Collections.reverse(installed);for(String n:installed)try{remove(n);}catch(IOException rollback){ex.addSuppressed(rollback);}
+     if(ex.getSuppressed().length>0)throw new IOException("Ошибка импорта; откат мог быть неполным. Проверь список CLEO: "+ex.getMessage(),ex);
+     throw ex;
+   }finally{ModEngine.deleteTree(stage);}
  }
  int state(String raw)throws IOException{
    String n=name(raw);Path copy=saved.resolve(n), game=existing(active,n);
