@@ -6,6 +6,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: gmm-build-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -36,7 +39,7 @@ jobs:
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/SHA256SUMS.txt
       - name: Build permanently signed release if key configured
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         env:
           GMM_KEYSTORE_BASE64: ${{ secrets.GMM_KEYSTORE_BASE64 }}
           GMM_STORE_PASSWORD: ${{ secrets.GMM_STORE_PASSWORD }}
@@ -46,6 +49,12 @@ jobs:
         shell: bash
         run: |
           if [ -z "$GMM_KEYSTORE_BASE64" ]; then echo "::warning::No signing key configured; debug artifact only"; exit 0; fi
+          VERSION=$(sed -nE "s/.*versionName '([0-9]+\.[0-9]+\.[0-9]+)'.*/\1/p" app/build.gradle)
+          test -n "$VERSION"
+          TAG="v$VERSION"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$TAG" ]]; then echo "::error::Tag and version mismatch"; exit 1; fi
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Release already exists; keeping published APK unchanged"; exit 0; fi
+          test -n "$GMM_STORE_PASSWORD" && test -n "$GMM_KEY_ALIAS" && test -n "$GMM_KEY_PASSWORD"
           export GMM_KEYSTORE="$RUNNER_TEMP/gmm-release.jks"
           trap 'rm -f "$GMM_KEYSTORE"' EXIT
           printf '%s' "$GMM_KEYSTORE_BASE64" | base64 -d > "$GMM_KEYSTORE"
@@ -53,4 +62,5 @@ jobs:
           mkdir -p release
           cp app/build/outputs/apk/release/app-release.apk release/GTA-SA-MOD-MANAGER.apk
           (cd release && sha256sum GTA-SA-MOD-MANAGER.apk > SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" release/GTA-SA-MOD-MANAGER.apk release/SHA256SUMS.txt --verify-tag --generate-notes
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose release/GTA-SA-MOD-MANAGER.apk
+          gh release create "$TAG" release/GTA-SA-MOD-MANAGER.apk release/SHA256SUMS.txt --target "$GITHUB_SHA" --title "GTA SA MOD MANAGER $TAG" --generate-notes
