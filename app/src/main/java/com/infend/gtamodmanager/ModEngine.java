@@ -58,7 +58,7 @@ public final class ModEngine {
         try(OutputStream o=install?Files.newOutputStream(out,StandardOpenOption.CREATE_NEW):new OutputStream(){public void write(int b){} public void write(byte[] b,int off,int len){}}){
             byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1){p.bytes+=n;if(p.bytes>LIMIT)throw new IOException("Лимит распаковки 1 ГиБ");o.write(buf,0,n);}
         }
-        if(install)p.files.add(rel);
+        if(install){p.files.add(rel);if(ext.equals("txd"))p.warnings.add(rel+" (PC TXD: преобразование выполняет std.stream; совместимость не гарантирована)");}
     }
     void findConflicts(Plan p)throws IOException{
         Set<String> names=new HashSet<>();for(String file:p.files){String n=Paths.get(file).getFileName().toString().toLowerCase(Locale.ROOT);if(!names.add(n))p.conflicts.add("Повтор имени внутри архива: "+file);}
@@ -72,5 +72,21 @@ public final class ModEngine {
     public void discard(Plan p)throws IOException{if(p.dir.getParent().equals(staging))deleteTree(p.dir);}
     public List<String> list(boolean inactive)throws IOException{Path dir=inactive?disabled:mods;List<String> result=new ArrayList<>();try(var items=Files.list(dir)){items.filter(x->Files.isDirectory(x,LinkOption.NOFOLLOW_LINKS)&&!x.getFileName().toString().startsWith(".")).forEach(x->result.add(x.getFileName().toString()));}Collections.sort(result,String.CASE_INSENSITIVE_ORDER);return result;}
     public void toggle(String name,boolean inactive)throws IOException{if(!name.startsWith(PREFIX)||!safePath(name).equals(name)||name.contains("/"))throw new IOException("Можно управлять только модами GMM");Path from=(inactive?disabled:mods).resolve(name),to=(inactive?mods:disabled).resolve(name);if(!Files.isDirectory(from,LinkOption.NOFOLLOW_LINKS))throw new IOException("Мод не найден");move(from,to);}
+    public void remove(String name,boolean inactive)throws IOException{
+        if(!name.startsWith(PREFIX)||!safePath(name).equals(name)||name.contains("/"))throw new IOException("Можно удалять только моды GMM");
+        Path p=(inactive?disabled:mods).resolve(name);
+        if(!Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS))throw new IOException("Мод не найден");
+        move(p,directory(root.resolve("GMM-trash")).resolve(name+"_"+UUID.randomUUID()));
+    }
+    public List<String> trashList()throws IOException{
+        List<String> r=new ArrayList<>();try(var items=Files.list(directory(root.resolve("GMM-trash")))){items.filter(x->Files.isDirectory(x,LinkOption.NOFOLLOW_LINKS)).forEach(x->r.add(x.getFileName().toString()));}Collections.sort(r);return r;
+    }
+    public String restoreTrash(String name)throws IOException{
+        if(!name.startsWith(PREFIX)||!safePath(name).equals(name)||name.contains("/")||name.length()<37)throw new IOException("Неверное имя");
+        String id=name.substring(0,name.length()-37);
+        if(!name.substring(name.length()-37).matches("_[0-9a-f-]{36}"))throw new IOException("Неверное имя");
+        Path p=directory(root.resolve("GMM-trash")).resolve(name);if(!Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS))throw new IOException("Мод не найден");
+        move(p,disabled.resolve(id));return id;
+    }
     static void deleteTree(Path d)throws IOException{if(!Files.exists(d,LinkOption.NOFOLLOW_LINKS))return;try(var paths=Files.walk(d)){for(Path p:(Iterable<Path>)paths.sorted(Comparator.reverseOrder())::iterator)Files.delete(p);}}
 }

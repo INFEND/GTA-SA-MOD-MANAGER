@@ -5,7 +5,7 @@ on:
     tags: ['v*']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,7 +27,7 @@ jobs:
           (yes || true) | "$SM" --licenses >/dev/null
           "$SM" 'platforms;android-35' 'build-tools;35.0.0'
       - run: bash tests/run.sh
-      - run: gradle --no-daemon :app:assembleDebug
+      - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - run: sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -35,3 +35,22 @@ jobs:
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/SHA256SUMS.txt
+      - name: Build permanently signed release if key configured
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GMM_KEYSTORE_BASE64: ${{ secrets.GMM_KEYSTORE_BASE64 }}
+          GMM_STORE_PASSWORD: ${{ secrets.GMM_STORE_PASSWORD }}
+          GMM_KEY_ALIAS: ${{ secrets.GMM_KEY_ALIAS }}
+          GMM_KEY_PASSWORD: ${{ secrets.GMM_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if [ -z "$GMM_KEYSTORE_BASE64" ]; then echo "::warning::No signing key configured; debug artifact only"; exit 0; fi
+          export GMM_KEYSTORE="$RUNNER_TEMP/gmm-release.jks"
+          trap 'rm -f "$GMM_KEYSTORE"' EXIT
+          printf '%s' "$GMM_KEYSTORE_BASE64" | base64 -d > "$GMM_KEYSTORE"
+          gradle --no-daemon :app:assembleRelease
+          mkdir -p release
+          cp app/build/outputs/apk/release/app-release.apk release/GTA-SA-MOD-MANAGER.apk
+          (cd release && sha256sum GTA-SA-MOD-MANAGER.apk > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" release/GTA-SA-MOD-MANAGER.apk release/SHA256SUMS.txt --verify-tag --generate-notes

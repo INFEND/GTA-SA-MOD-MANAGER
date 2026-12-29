@@ -17,5 +17,8 @@ public class EngineTest {
    p=read(e,"Android/data/com.rockstargames.gtasa/files/a.dff");check(!p.canInstall(),"block whole game tree");e.discard(p);
    boolean unmanaged=false;try{e.toggle("Existing",false);}catch(IOException ex){unmanaged=true;}check(unmanaged,"protect unmanaged mod");
    check(!Files.exists(root.resolve("escape.dff")),"no path escape");
+   e.remove(id,false);check(!e.list(false).contains(id)&&e.trashList().size()==1,"trash reversible");
+   String restored=e.restoreTrash(e.trashList().get(0));check(restored.equals(id)&&e.list(true).contains(id),"restore disabled");
+   e.toggle(id,true);check(Files.exists(mods.resolve(id+"/car.dff")),"restored files intact");
  }finally{ModEngine.deleteTree(root);}}
 }
