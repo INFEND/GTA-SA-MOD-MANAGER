@@ -1,0 +1,76 @@
+package com.infend.gtamodmanager;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.zip.*;
+
+/** Filesystem-only engine, no Android dependency. Never modifies original GTA assets. */
+public final class ModEngine {
+    public static final long LIMIT = 1024L * 1024 * 1024;
+    static final int MAX_FILES = 10000;
+    static final String PREFIX = "GMM_";
+    static final Set<String> BLOCKED = Set.of("asi","dll","exe","apk","bat","cmd","sh","jar","dex","so","cs","csi","csa","cleo","lua","luac","scm","img","obb","zip","rar","7z","pwn","js","py","ps1","vbs","msi","com");
+    static final Set<String> SAFE = Set.of("dff","txd","png","col","ifp","ipl","ide","cfg","dat","fxt","gxt","fxp","rrr","ini","txt","wav","mp3");
+    final Path root, mods, staging, disabled;
+    public ModEngine(Path gtaRoot) throws IOException {
+        root = gtaRoot.toRealPath(); mods = root.resolve("modloader");
+        if (!Files.isDirectory(mods, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Папка modloader не найдена. Сначала запусти GTA с загрузчиком.");
+        staging = directory(root.resolve("GMM-staging")); disabled = directory(root.resolve("GMM-disabled"));
+    }
+    static Path directory(Path p) throws IOException { Files.createDirectories(p); if (!Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Небезопасная папка: "+p); return p; }
+    public static final class Plan {
+        final Path dir; public final String name; public final List<String> files=new ArrayList<>(), warnings=new ArrayList<>(), conflicts=new ArrayList<>(), blocked=new ArrayList<>();
+        public long bytes; public int entries;
+        Plan(Path dir,String name){this.dir=dir;this.name=name;}
+        public boolean canInstall(){return !files.isEmpty() && blocked.isEmpty();}
+        public String report(){return "Файлов к установке: "+files.size()+"\nРазмер: "+(bytes/1024)+" КБ\n\n"+part("Блокировки",blocked)+part("Предупреждения",warnings)+part("Возможные конфликты",conflicts)+part("Файлы",files);}
+        static String part(String title,List<String> a){ if(a.isEmpty())return ""; StringBuilder s=new StringBuilder(title+" ("+a.size()+"):\n"); for(int i=0;i<Math.min(60,a.size());i++)s.append("• ").append(a.get(i)).append('\n'); if(a.size()>60)s.append("… ещё ").append(a.size()-60).append('\n'); return s.append('\n').toString(); }
+    }
+    static String cleanName(String s){String t=s.replaceFirst("(?i)\\.zip$","").replaceAll("[^\\p{L}\\p{N}_. -]","_").trim(); if(t.isEmpty()||t.equals(".")||t.equals(".."))t="mod";return t.substring(0,Math.min(48,t.length()));}
+    static String safePath(String raw) throws IOException {
+        String s=raw.replace('\\','/'); if(s.startsWith("/")||s.contains(":")||s.length()>800||s.chars().anyMatch(c->c<32))throw new IOException("Недопустимый путь: "+raw);
+        StringJoiner j=new StringJoiner("/"); for(String p:s.split("/")){if(p.isEmpty()||p.equals("."))continue; if(p.equals("..")||p.length()>180||p.startsWith(".")||p.endsWith(" ")||p.endsWith("."))throw new IOException("Недопустимый путь: "+raw);j.add(p);} if(j.length()==0)throw new IOException("Пустой путь");return j.toString();
+    }
+    static String extension(String name){int k=name.lastIndexOf('.');return k<0?"":name.substring(k+1).toLowerCase(Locale.ROOT);}
+    static boolean docs(String p){String f=p.substring(p.lastIndexOf('/')+1).toLowerCase(Locale.ROOT);return f.startsWith("readme")||f.startsWith("license")||f.startsWith("changelog")||f.startsWith("credits")||f.startsWith("установка")||f.startsWith("описание");}
+    public Plan analyze(InputStream input,String original) throws IOException {
+        Path d=Files.createTempDirectory(staging,"import-"); Plan p=new Plan(d,cleanName(original)); Set<String> seen=new HashSet<>();
+        try {
+            if(original.toLowerCase(Locale.ROOT).endsWith(".zip")){
+                try(ZipInputStream z=new ZipInputStream(new BufferedInputStream(input))){ZipEntry e;while((e=z.getNextEntry())!=null){if(++p.entries>MAX_FILES)throw new IOException("Слишком много записей"); if(e.isDirectory()){safePath(e.getName());if(z.read()!=-1)throw new IOException("Запись каталога содержит данные");z.closeEntry();continue;} entry(p,seen,e.getName(),z);z.closeEntry();}}
+            } else {p.entries=1;entry(p,seen,original,input);}
+            if(p.files.isEmpty())p.warnings.add("Нет поддерживаемых игровых файлов");
+            findConflicts(p);return p;
+        } catch(IOException|RuntimeException e){try{deleteTree(d);}catch(IOException cleanup){e.addSuppressed(cleanup);}throw e;}
+    }
+    void entry(Plan p,Set<String> seen,String original,InputStream in)throws IOException{
+        String rel=safePath(original);String low=rel.toLowerCase(Locale.ROOT);String ext=extension(rel);
+        if(!seen.add(low))throw new IOException("Повторяющийся путь: "+rel);
+        boolean install=false;
+        if(low.startsWith("android/")||low.contains("/android/data/")||low.contains("/android/obb/")||low.contains("/modloader/.data/")||low.endsWith("modloader.ini")||low.endsWith("plugins.ini"))p.blocked.add(rel+" (системный путь)");
+        else if(BLOCKED.contains(ext))p.blocked.add(rel+" (требует ручной проверки/портирования)");
+        else if(docs(rel))p.warnings.add(rel+" (документация пропущена)");
+        else if(!SAFE.contains(ext))p.blocked.add(rel+" (неизвестный формат)");
+        else {install=true; if(Set.of("dat","cfg","ide","ipl","ini","txt","gxt","ifp","txd").contains(ext))p.warnings.add(rel+" (проверить версию/структуру в игре)");}
+        Path out=p.dir.resolve(rel).normalize(); if(!out.startsWith(p.dir))throw new IOException("Выход из каталога");
+        if(install)Files.createDirectories(out.getParent());
+        try(OutputStream o=install?Files.newOutputStream(out,StandardOpenOption.CREATE_NEW):new OutputStream(){public void write(int b){} public void write(byte[] b,int off,int len){}}){
+            byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1){p.bytes+=n;if(p.bytes>LIMIT)throw new IOException("Лимит распаковки 1 ГиБ");o.write(buf,0,n);}
+        }
+        if(install)p.files.add(rel);
+    }
+    void findConflicts(Plan p)throws IOException{
+        Set<String> names=new HashSet<>();for(String file:p.files){String n=Paths.get(file).getFileName().toString().toLowerCase(Locale.ROOT);if(!names.add(n))p.conflicts.add("Повтор имени внутри архива: "+file);}
+        try(var paths=Files.walk(mods)){Iterator<Path> it=paths.iterator();while(it.hasNext()){Path x=it.next();Path r=mods.relativize(x);if(r.getNameCount()<2||r.getName(0).toString().startsWith("."))continue;if(Files.isRegularFile(x,LinkOption.NOFOLLOW_LINKS)&&names.contains(x.getFileName().toString().toLowerCase(Locale.ROOT)))p.conflicts.add(r.toString());}}
+    }
+    public String install(Plan p)throws IOException{
+        if(!p.canInstall()||!p.dir.getParent().equals(staging)||!Files.isDirectory(p.dir,LinkOption.NOFOLLOW_LINKS))throw new IOException("Установка заблокирована");
+        String id=PREFIX+p.name+"_"+UUID.randomUUID().toString().substring(0,8);Path target=mods.resolve(id);move(p.dir,target);return id;
+    }
+    static void move(Path a,Path b)throws IOException{if(Files.exists(b,LinkOption.NOFOLLOW_LINKS))throw new IOException("Папка назначения уже существует");Files.move(a,b,StandardCopyOption.ATOMIC_MOVE);}
+    public void discard(Plan p)throws IOException{if(p.dir.getParent().equals(staging))deleteTree(p.dir);}
+    public List<String> list(boolean inactive)throws IOException{Path dir=inactive?disabled:mods;List<String> result=new ArrayList<>();try(var items=Files.list(dir)){items.filter(x->Files.isDirectory(x,LinkOption.NOFOLLOW_LINKS)&&!x.getFileName().toString().startsWith(".")).forEach(x->result.add(x.getFileName().toString()));}Collections.sort(result,String.CASE_INSENSITIVE_ORDER);return result;}
+    public void toggle(String name,boolean inactive)throws IOException{if(!name.startsWith(PREFIX)||!safePath(name).equals(name)||name.contains("/"))throw new IOException("Можно управлять только модами GMM");Path from=(inactive?disabled:mods).resolve(name),to=(inactive?mods:disabled).resolve(name);if(!Files.isDirectory(from,LinkOption.NOFOLLOW_LINKS))throw new IOException("Мод не найден");move(from,to);}
+    static void deleteTree(Path d)throws IOException{if(!Files.exists(d,LinkOption.NOFOLLOW_LINKS))return;try(var paths=Files.walk(d)){for(Path p:(Iterable<Path>)paths.sorted(Comparator.reverseOrder())::iterator)Files.delete(p);}}
+}
