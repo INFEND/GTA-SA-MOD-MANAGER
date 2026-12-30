@@ -37,11 +37,11 @@ final class AutoRouter {
  static final class Result{
    final List<String> lines=new ArrayList<>();
    final List<InstallHistory.Item> installed=new ArrayList<>();
-   int active,skipped;
+   int active,skipped,resources;
    void ok(String s){active++;line("✓ "+s);}
    void skip(String s){skipped++;line("✕ "+s);}
    void line(String s){if(lines.size()<3000)lines.add(s);}
-   String report(){return "Установлено компонентов: "+active+"\nПропущено/ошибок: "+skipped+"\n\n"+String.join("\n",lines);}
+   String report(){return "Установлено компонентов: "+active+"\nПропущено/ошибок: "+skipped+(resources>0?"\nФайлов и записей IMG: "+resources:"")+"\n\n"+String.join("\n",lines);}
  }
  static void installLoader(ModEngine engine,Path storage,String title,List<RecursiveArchives.Item> items,Result result)throws IOException{
    installLoader(engine,storage,title,items,result,null);
@@ -89,35 +89,104 @@ final class AutoRouter {
    Path stage=Files.createTempDirectory(e.staging,"aml-auto-");ModEngine.Plan p=new ModEngine.Plan(stage,ModEngine.cleanName(title));
    List<RecursiveArchives.Item> lua=new ArrayList<>(),flatModels=new ArrayList<>();Set<String> seen=new HashSet<>();
    try{
-     boolean xki=false;
-     if(items.stream().anyMatch(x->ModEngine.extension(x.leaf()).equals("ifp"))){
-       try{xki=AmlRoutes.xkiAnimations(e.aml.g);}
-       catch(IOException ex){result.line("! XkiLoader: "+ex.getMessage());}
-       result.line(xki?"• XkiLoader: IFP → xkiloader/animations":"• XkiLoader не обнаружен, выключен или AssetsPath отличается; IFP — только совпадения в доступных внешних файлах/IMG");
-     }
+     AmlRoutes.Xki xki=AmlRoutes.Xki.none();
+     try{xki=AmlRoutes.xki(e.aml.g);}catch(IOException ex){result.line("! XkiLoader: "+ex.getMessage());}
+     String folder=AmlRoutes.xkiFolder(title);boolean loaderImg=xki.img&&xki.group(folder);
+     if(loaderImg)result.line("• XkiLoader: готовые IMG и потоковые ресурсы → xkiloader/"+folder);
+     else if(items.stream().anyMatch(x->ImgEditor.supported(x.leaf())||isImg(x.leaf())))result.line("• IMG-загрузчик недоступен/выключен; замены только в подтверждённых внешних IMG");
+     Map<String,ImgGroup> groups=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+     List<RecursiveArchives.Item> unknown=new ArrayList<>();Set<String> textureDbs=new HashSet<>();
+     java.util.regex.Pattern dbPattern=java.util.regex.Pattern.compile("([a-z0-9_]+)\\.(pvr|etc|dxt)\\.(dat|toc|tmb)");
+     for(var item:items){var m=dbPattern.matcher(item.leaf().toLowerCase(Locale.ROOT));if(m.matches())textureDbs.add(m.group(1));}
      for(RecursiveArchives.Item x:items){
-       String leaf=x.leaf(),ext=ModEngine.extension(leaf);
+       String leaf=x.leaf(),ext=ModEngine.extension(leaf),low=leaf.toLowerCase(Locale.ROOT);
        if(ModEngine.docs(x.path)||DOCS.contains(ext))continue;
-       if(ext.equals("lua")){lua.add(x);continue;}
-       if(AmlRoutes.rejected(leaf)){result.skip(x.path+" · системный/неподдерживаемый файл");continue;}
        try{
-         String rel=AmlRoutes.route(x.path,e.aml.g,xki);
-         if(rel!=null){
-           addAml(p,seen,rel,x.file.toPath());result.line("→ "+rel);continue;
-         }
-         if(ImgEditor.supported(leaf)&&(!ext.equals("ifp")||AmlRoutes.ifpSource(x.path))){flatModels.add(x);continue;}
+         if(!AmlRoutes.allowedSource(x.path)){result.skip(x.path+" · системный/неподдерживаемый путь или другая игра");continue;}
+         if(ext.equals("lua")){lua.add(x);continue;}
+         String hint=AmlRoutes.imgHint(x.path);
+         String rel=AmlRoutes.route(x.path,e.aml.g,xki.anim&&xki.group("animations"));
+         if(ext.equals("txt")&&hint==null&&textureDbs.contains(low.substring(0,low.length()-4))&&(rel==null||rel.startsWith("files/texdb/")))rel="files/texdb/"+low.substring(0,low.length()-4)+"/"+low;
+         // ped.ifp is loaded specially, unlike the streaming animation blocks.
+         boolean streamed=ImgEditor.supported(leaf)&&!ext.equals("ifp")||hint!=null&&ImgEditor.archiveSupported(leaf)&&!low.equals("ped.ifp");
+         boolean directSpecial=rel!=null&&(rel.startsWith("files/PanMods/")||rel.startsWith("files/f92plugins/")||rel.startsWith("configs/"));
          if(isImg(leaf)){
-           String img="files/models/"+leaf;
-           if(Files.isRegularFile(AmlRoutes.destination(e.aml.g,img),LinkOption.NOFOLLOW_LINKS)){addAml(p,seen,img,x.file.toPath());result.line("→ "+img);continue;}
+           // Keep complete supplied IMG byte-for-byte unless this package also
+           // supplies entry replacements for it. No original game IMG needed.
+           if(loaderImg){
+             try{
+               try(RandomAccessFile f=new RandomAccessFile(x.file,"r")){ImgEditor.loaderEntries(f);}
+               String archive=imgName(leaf);ImgGroup group=groups.computeIfAbsent(archive,k->new ImgGroup());
+               if(group.supplied!=null)throw new IOException("Повтор IMG внутри пакета: "+archive);
+               group.supplied=x;continue;
+             }catch(IOException ex){
+               // An explicitly installed mobile IMG may contain non-Xki types.
+               if(rel==null||!Files.isRegularFile(AmlRoutes.destination(e.aml.g,rel),LinkOption.NOFOLLOW_LINKS))throw ex;
+             }
+           }
+           if(rel==null)rel=existingImg(e.aml.g,leaf);
+           if(rel!=null&&Files.isRegularFile(AmlRoutes.destination(e.aml.g,rel),LinkOption.NOFOLLOW_LINKS)){addAml(p,seen,rel,x.file.toPath());result.line("→ "+rel);continue;}
+           result.skip(x.path+" · IMG: нет активного загрузчика или существующего целевого архива");continue;
          }
+         if(streamed&&!directSpecial){
+           if(loaderImg){
+             String archive=hint==null?"gmm-stream.img":imgName(hint);
+             ImgEditor.validEntryName(low);ImgEditor.validateArchiveResource(x.file,low);
+             ImgGroup group=groups.computeIfAbsent(archive,k->new ImgGroup());
+             if(group.changes.putIfAbsent(low,x.file)!=null)throw new IOException("Повтор записи IMG: "+low);
+             group.paths.put(low,x.path);continue;
+           }
+           // Never turn an IMG filename into a directory, or install loose
+           // DFF/TXD/COL under models merely because the ZIP says models/.
+           if(hint==null&&rel!=null&&Files.isRegularFile(AmlRoutes.destination(e.aml.g,rel),LinkOption.NOFOLLOW_LINKS)){
+             addAml(p,seen,rel,x.file.toPath());result.line("→ "+rel);continue;
+           }
+           if(ext.equals("ifp")&&xki.anim&&xki.group("animations")&&hint!=null&&rel!=null){
+             addAml(p,seen,rel,x.file.toPath());result.line("→ "+rel);continue;
+           }
+           flatModels.add(x);continue;
+         }
+         // Texture-name replacement in XkiLoader, but honor explicit mobile
+         // files/texdb or plugin configuration locations.
+         if(ext.equals("png")&&xki.textures&&xki.group("textures")&&(rel==null||rel.startsWith("files/textures/")&&!x.path.toLowerCase(Locale.ROOT).contains("files/textures/"))){
+           if(Set.of("preview.png","screenshot.png","cover.png","readme.png").contains(low)&&rel==null)continue;
+           if(low.matches("[a-z0-9_+.-]+\\.png"))rel=AmlRoutes.XKI_TEXTURES+low;
+         }
+         // PC handling/IDE/data snippets must be merged by the loader, not
+         // blindly substituted for a full mobile data file. Explicit mobile
+         // files/data paths are still respected.
+         if(xki.data&&xki.group(folder)&&hint==null&&AmlRoutes.XKI_DATA.contains(low)&&(rel==null||rel.startsWith("files/data/"))&&!("/"+x.path.toLowerCase(Locale.ROOT)).contains("/files/data/"))rel="xkiloader/"+folder+"/data/"+low;
+         if(rel!=null){addAml(p,seen,rel,x.file.toPath());result.line("→ "+rel);continue;}
+         if(ImgEditor.supported(leaf)){flatModels.add(x);continue;}
+         if(Set.of("dat","cfg","ide","ipl","rrr","fxp","gxt","toc","tmb","bin","png","dds").contains(ext)){unknown.add(x);continue;}
          result.skip(x.path+" · нет подтверждённого пути для GTA 2.10 AML");
        }catch(Exception ex){result.skip(x.path+" · "+ex.getMessage());}
      }
+     // Keep generated archives separate by original IMG name; independent
+     // packages do not overwrite each other's physical archives.
+     for(var entry:groups.entrySet()){
+       ImgGroup group=entry.getValue();String target="xkiloader/"+folder+"/"+entry.getKey();
+       Path temp=null;try{
+         File source=group.supplied==null?null:group.supplied.file;
+         if(!group.changes.isEmpty()){
+           temp=Files.createTempFile(e.staging,"xki-img-",".img");ImgEditor.overlay(source,temp.toFile(),group.changes);source=temp.toFile();
+         }
+         if(source==null)continue;
+         addAml(p,seen,target,source.toPath());result.line("→ "+target+(group.changes.isEmpty()?" · готовый IMG":" · "+group.changes.size()+" записей IMG"));
+         for(String raw:group.paths.values())result.line("  ↳ "+raw);
+       }catch(Exception ex){
+         if(group.supplied!=null)result.skip(group.supplied.path+" · "+ex.getMessage());
+         for(String raw:group.paths.values())result.skip(raw+" · "+ex.getMessage());
+       }finally{if(temp!=null)Files.deleteIfExists(temp);}
+     }
+     if(!unknown.isEmpty())routeExistingLoose(e,p,seen,unknown,result);
      // Patch existing external IMG only when a resource has a unique exact target.
      if(!flatModels.isEmpty())routeExternalImg(e,p,seen,flatModels,result);
      if(!p.files.isEmpty()){
        AutoVersions.Outcome o=new AutoVersions(e).install(title,p,resolver);
-       if(o.changed){result.installed.add(new InstallHistory.Item("mod",o.id));result.ok("AML / "+o.id+" ("+p.files.size()+" файлов, включён)");}
+       if(o.changed){result.installed.add(new InstallHistory.Item("mod",o.id));int count=0;
+         for(String rel:p.files){if(AmlRoutes.xkiImgPath(rel))try(RandomAccessFile r=new RandomAccessFile(e.mods.resolve(o.id).resolve(rel).toFile(),"r")){count+=ImgImport.table(r).size();}catch(IOException ignored){count++;}else count++;}
+         result.resources+=count;result.ok("AML / "+o.id+" ("+p.files.size()+" файлов, "+count+" ресурсов, включён)");}
        result.line("• "+o.note);
      }
      for(RecursiveArchives.Item x:lua)try{
@@ -128,6 +197,42 @@ final class AutoRouter {
      }catch(Exception ex){result.skip(x.path+" · "+ex.getMessage());}
    }finally{ModEngine.deleteTree(stage);}
  }
+ static final class ImgGroup{
+   RecursiveArchives.Item supplied;
+   final Map<String,File> changes=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+   final Map<String,String> paths=new LinkedHashMap<>();
+ }
+ static String imgName(String name)throws IOException{
+   String value=name.toLowerCase(Locale.ROOT);
+   if(!value.matches("[a-z0-9_+.-]+\\.img")||AmlRoutes.rejected(value))throw new IOException("Недопустимое имя IMG: "+name);
+   return value;
+ }
+ static String existingImg(GamePaths g,String leaf)throws IOException{
+   List<String> candidates=new ArrayList<>();for(String folder:List.of("models","anim","texdb")){
+     Path base=g.files.resolve(folder);if(!GamePaths.directory(base))continue;
+     try(var walk=Files.walk(base)){for(Path file:(Iterable<Path>)walk::iterator){
+       if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||ImgArchiveEditor.historyPath(base.relativize(file))||!file.getFileName().toString().equalsIgnoreCase(leaf))continue;
+       candidates.add("files/"+folder+"/"+base.relativize(file).toString().replace('\\','/'));
+     }}
+   }return match(leaf,candidates);
+ }
+ static void routeExistingLoose(ModEngine e,ModEngine.Plan p,Set<String> seen,List<RecursiveArchives.Item> items,Result result)throws IOException{
+   Set<String> want=new HashSet<>();for(var item:items)want.add(item.leaf().toLowerCase(Locale.ROOT));
+   Map<String,List<String>> candidates=new HashMap<>();
+   for(String folder:List.of("data","models","anim","texdb","text","textures","audio","PanMods")){
+     Path base=e.aml.g.files.resolve(folder);if(!GamePaths.directory(base))continue;
+     try(var walk=Files.walk(base)){for(Path file:(Iterable<Path>)walk::iterator){
+       if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||ImgArchiveEditor.historyPath(base.relativize(file)))continue;
+       String leaf=file.getFileName().toString().toLowerCase(Locale.ROOT);
+       if(want.contains(leaf))candidates.computeIfAbsent(leaf,k->new ArrayList<>()).add("files/"+folder+"/"+base.relativize(file).toString().replace('\\','/'));
+     }}
+   }
+   for(var item:items)try{
+     String rel=match(item.path,candidates.getOrDefault(item.leaf().toLowerCase(Locale.ROOT),List.of()));
+     if(rel==null)throw new IOException("нет подтверждённого внешнего пути");
+     addAml(p,seen,rel,item.file.toPath());result.line("→ "+rel);
+   }catch(IOException ex){result.skip(item.path+" · "+ex.getMessage());}
+ }
  static void addAml(ModEngine.Plan plan,Set<String> seen,String rel,Path src)throws IOException{
    AmlRoutes.validateContent(rel,src);String key=rel.toLowerCase(Locale.ROOT);
    if(!seen.add(key))throw new IOException("Повтор целевого пути: "+rel);
@@ -136,7 +241,7 @@ final class AutoRouter {
  }
  static void routeExternalImg(ModEngine e,ModEngine.Plan p,Set<String> seen,List<RecursiveArchives.Item> models,Result result)throws IOException{
    Map<String,Map<String,File>> changes=new LinkedHashMap<>();Map<String,Path> imgs=new LinkedHashMap<>();Map<String,List<String>> targets=new HashMap<>();
-   for(String folder:List.of("models","anim")){Path root=e.aml.g.files.resolve(folder);
+   for(String folder:List.of("models","anim","texdb")){Path root=e.aml.g.files.resolve(folder);
    if(GamePaths.directory(root))try(var walk=Files.walk(root)){for(Path file:(Iterable<Path>)walk::iterator){
      if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||ImgArchiveEditor.historyPath(root.relativize(file))||!isImg(file.toString())||imgs.size()>=64)continue;
      String rel="files/"+folder+"/"+root.relativize(file).toString().replace('\\','/');
@@ -145,18 +250,18 @@ final class AutoRouter {
    }}}
    for(var x:models)try{
      List<String> candidates=targets.getOrDefault(x.leaf().toLowerCase(Locale.ROOT),List.of());
-     if(ModEngine.extension(x.leaf()).equals("ifp")){
+     if(AmlRoutes.imgHint(x.path)!=null){
        // PC packages often label the source as "(gta3.img)"; mobile may store
        // the same named animation in anim.img. Prefer a real named match,
        // otherwise require a unique matching entry across both actual folders.
        List<String> hinted=new ArrayList<>();
-       String path=x.path.toLowerCase(Locale.ROOT);
+       String hint=AmlRoutes.imgHint(x.path);
        for(String candidate:candidates){String img=candidate.substring(0,candidate.lastIndexOf('/'));String basename=img.substring(img.lastIndexOf('/')+1).toLowerCase(Locale.ROOT);
-         if(path.contains("("+basename+")/")||path.contains("/"+basename+"/")||path.startsWith(basename+"/"))hinted.add(candidate);}
+         if(basename.equals(hint))hinted.add(candidate);}
        if(!hinted.isEmpty())candidates=hinted;
      }
      String name=match(x.path,candidates);
-     if(name==null){result.skip(x.path+" · нет совпадения в доступных внешних IMG; для IFP проверь XkiLoader/AssetsPath, либо открой фактический IMG");continue;}int slash=name.lastIndexOf('/');String img=name.substring(0,slash),inner=name.substring(slash+1);ImgEditor.validate(x.file,inner);
+     if(name==null){result.skip(x.path+" · нет совпадения в доступных внешних IMG; проверь XkiLoader/AssetsPath или фактический IMG");continue;}int slash=name.lastIndexOf('/');String img=name.substring(0,slash),inner=name.substring(slash+1);ImgEditor.validateArchiveResource(x.file,inner);
      if(changes.computeIfAbsent(img,k->new LinkedHashMap<>()).putIfAbsent(inner,x.file)!=null)throw new IOException("Повтор модели");
    }catch(IOException ex){result.skip(x.path+" · "+ex.getMessage());}
    for(var group:changes.entrySet()){

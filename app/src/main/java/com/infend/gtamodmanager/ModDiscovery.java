@@ -15,7 +15,7 @@ final class ModDiscovery {
  static final int MAX_SCAN=200000,MAX_ARCHIVE_ENTRIES=100000,MAX_NESTED_DEPTH=4;
  static final long NESTED_LIMIT=64L*1024*1024,TOTAL_NESTED=256L*1024*1024;
  static final Set<String> STRONG=Set.of("dff","txd","img","csi","csa","ifp","ipl","ide","col","gxt","fxt");
- static final Set<String> GAME_NAMES=Set.of("handling.cfg","vehicles.ide","peds.ide","weapon.dat","timecyc.dat","timecycp.dat","pedstats.dat","carcols.dat","carmods.dat","object.dat","surfinfo.dat","surface.dat","stream.ini","gta.dat","popcycle.dat","shopping.dat","animgrp.dat","main.scm","gta3.img","player.img","gta_int.img");
+ static final Set<String> GAME_NAMES=Set.of("handling.cfg","vehicles.ide","peds.ide","weapon.dat","timecyc.dat","timecycp.dat","pedstats.dat","carcols.dat","carmods.dat","object.dat","surfinfo.dat","surface.dat","stream.ini","gta.dat","popcycle.dat","shopping.dat","animgrp.dat","default.ide","water.dat","water1.dat","fonts.dat","melee.dat","clothes.dat","pedgrp.dat","cargrp.dat","furnitur.dat","procobj.dat","plants.dat","colorcycle.dat","statdisp.dat","ar_stats.dat","gtasa_weapon_config.dat","main.scm","gta3.img","player.img","gta_int.img");
  static final class Result{
    int scanned,found,moved,errors;boolean limited;final List<String> lines=new ArrayList<>();
    void line(String s){if(lines.size()<100)lines.add(s);}
@@ -23,16 +23,16 @@ final class ModDiscovery {
  }
  static boolean recognizedName(String raw){
    String n=raw.replace('\\','/').toLowerCase(Locale.ROOT),leaf=n.substring(n.lastIndexOf('/')+1),ext=ModEngine.extension(leaf);
-   if(STRONG.contains(ext)||GAME_NAMES.contains(leaf))return true;
-   boolean gta=n.contains("gtasa")||n.contains("gta_sa")||n.contains("gta-sa")||n.contains("san andreas")||n.contains("san_andreas")||n.contains("modloader/")||n.contains("cleo/")||n.contains("monetloader/")||n.contains("moonloader/")||n.contains("android_unprotected/")||n.contains("com.rockstargames.gtasa/")||n.contains("panmods/")||n.contains("f92plugins/");
-   return gta&&(ModEngine.SAFE.contains(ext)||Set.of("lua","cs","so","asi").contains(ext));
+   if(STRONG.contains(ext)||GAME_NAMES.contains(leaf)||leaf.matches("[a-z0-9_]+\\.(pvr|etc|dxt)\\.(dat|toc|tmb)"))return true;
+   boolean gta=n.contains("gtasa")||n.contains("gta_sa")||n.contains("gta-sa")||n.contains("san andreas")||n.contains("san_andreas")||n.contains("modloader/")||n.contains("cleo/")||n.contains("monetloader/")||n.contains("moonloader/")||n.contains("android_unprotected/")||n.contains("com.rockstargames.gtasa/")||n.contains("panmods/")||n.contains("f92plugins/")||n.contains("xkiloader/")||n.contains("texdb/");
+   return gta&&(AmlRoutes.EXT.contains(ext)||ModEngine.SAFE.contains(ext)||Set.of("lua","cs","so","asi").contains(ext));
  }
  static boolean archive(String n){return RecursiveArchives.FORMATS.contains(ModEngine.extension(n));}
  static boolean loose(Path path,String relative)throws IOException{
    String ext=ModEngine.extension(relative);
    if(ext.equals("so")){if(!AmlRoutes.nativeName(path.getFileName().toString()))return false;try{NativeImport.validate(path);return recognizedName(relative)||relative.toLowerCase(Locale.ROOT).contains("aml");}catch(IOException e){return false;}}
    if(!recognizedName(relative)||Files.size(path)==0)return false;
-   if(ext.equals("dff")||ext.equals("txd")){try{ImgEditor.validate(path.toFile(),path.getFileName().toString());return true;}catch(IOException e){return false;}}
+   if(ImgEditor.supported(relative)){try{ImgEditor.validate(path.toFile(),path.getFileName().toString());return true;}catch(IOException e){return false;}}
    if(ext.equals("img")){try(RandomAccessFile f=new RandomAccessFile(path.toFile(),"r")){ImgImport.table(f);return true;}catch(IOException e){return false;}}
    // The remaining formats are recognized by GTA-specific name/extension. Generic Lua and CFG need context.
    return true;

@@ -11,9 +11,9 @@ final class ModVisuals {
    if(ext.contains("lua")||ext.contains("csi")||ext.contains("csa")||ext.contains("cs"))return 8;
    if(ext.contains("ifp"))return 5;
    if(ext.contains("wav")||ext.contains("mp3"))return 7;
-   if(ext.contains("ipl")||ext.contains("ide")||ext.contains("col"))return 6;
+   if(ext.contains("ipl")||ext.contains("ide")||ext.contains("col")&&!ext.contains("dff")&&!ext.contains("txd"))return 6;
    if(n.matches(".*(timecyc|graphics|effects|график|погод).*")||ext.contains("fxp"))return 4;
-   if(ext.contains("dff")||ext.contains("txd")||ext.contains("png")){
+   if(ext.contains("dff")||ext.contains("txd")||ext.contains("png")||ext.contains("img")){
      if(n.matches(".*(peds|skin|character|player|pedestrian|персонаж|скин|одежд).*"))return 1;
      if(n.matches(".*(vehicle|cars|trucks|car pack|transport|транспорт|машин|авто).*"))return 2;
      return 3;
@@ -27,7 +27,8 @@ final class ModVisuals {
    Set<String> types=new HashSet<>();int count=0;long bytes=0;boolean complete=true;
    try(var paths=Files.walk(folder)){for(Path p:(Iterable<Path>)paths::iterator){
      if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS))continue;
-     if(++count>100000){complete=false;break;}types.add(ModEngine.extension(p.getFileName().toString()));
+     if(++count>100000){complete=false;break;}String ext=ModEngine.extension(p.getFileName().toString());types.add(ext);
+     if(ext.equals("img"))try(RandomAccessFile r=new RandomAccessFile(p.toFile(),"r")){for(ImgImport.Item item:ImgImport.table(r))types.add(ModEngine.extension(item.name));}catch(IOException invalid){complete=false;}
      bytes+=Files.size(p);
    }}return new Info(classify(name,types),bytes,complete);
  }

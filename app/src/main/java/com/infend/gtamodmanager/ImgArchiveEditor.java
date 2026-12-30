@@ -38,7 +38,7 @@ final class ImgArchiveEditor {
    File f=checked(file);String hash=sha(f);List<String> names=new ArrayList<>();int count;
    try(RandomAccessFile r=new RandomAccessFile(f,"r")){
      List<ImgImport.Item> entries=ImgImport.table(r);count=entries.size();
-     for(ImgImport.Item x:entries)if(ImgEditor.supported(x.name))names.add(x.name);
+     for(ImgImport.Item x:entries)if(ImgEditor.archiveSupported(x.name)&&!AmlRoutes.rejected(x.name))names.add(x.name);
    }
    names.sort(String.CASE_INSENSITIVE_ORDER);requireHash(f,hash);return new Snapshot(f,hash,Collections.unmodifiableList(names),count);
  }
@@ -47,7 +47,7 @@ final class ImgArchiveEditor {
    Map<String,List<RecursiveArchives.Item>> grouped=new TreeMap<>();
    for(RecursiveArchives.Item item:items){
      String n=item.leaf();
-     if(!ImgEditor.supported(n))continue;
+     if(!ImgEditor.archiveSupported(n)||AmlRoutes.rejected(n))continue;
      String entry=names.get(key(n));
      if(entry==null){p.skipped.add(item.path+" — не найдено в IMG");continue;}
      grouped.computeIfAbsent(entry,k->new ArrayList<>()).add(item);
@@ -56,7 +56,7 @@ final class ImgArchiveEditor {
      List<RecursiveArchives.Item> candidates=x.getValue();
      if(candidates.size()>1){p.skipped.add(x.getKey()+" — "+candidates.size()+" источника, выбери один и повтори импорт");continue;}
      RecursiveArchives.Item item=candidates.get(0);
-     try{ImgEditor.validate(item.file,x.getKey());p.replacements.put(x.getKey(),item.file);}
+     try{ImgEditor.validateArchiveResource(item.file,x.getKey());p.replacements.put(x.getKey(),item.file);}
      catch(IOException ex){p.skipped.add(item.path+" — "+ex.getMessage());}
    }
    return p;

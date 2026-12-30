@@ -303,7 +303,7 @@ public final class MainActivity extends Activity {
     }
     private void imgHub(){
         primary("Открыть IMG-редактор","archive",this::imgEditor);
-        label("Массовая замена DFF/TXD/IFP в локальном IMG VER2, поиск, история и выборочный или полный откат.");
+        label("Массовая замена DFF/TXD/IFP/COL и других ресурсов в локальном IMG VER2, поиск, история и выборочный или полный откат.");
         button(amlMode()?"Установить внешний IMG как мод":"Извлечь DFF/TXD из PC IMG",()->{if(amlMode())installMods();else chooseSpecial(false);});
         button("Профили и резервные копии",()->go(3));
     }

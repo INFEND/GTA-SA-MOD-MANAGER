@@ -85,7 +85,7 @@ final class AmlDeployment {
      Path from=(enable?e.disabled:e.mods).resolve(id),to=(enable?e.mods:e.disabled).resolve(id);
      if(Files.exists(to,LinkOption.NOFOLLOW_LINKS))throw new IOException("Дубликат пакета");
      Map<String,Member> touched=members(id,from,enable);
-     if(enable&&touched.keySet().stream().anyMatch(k->k.startsWith(AmlRoutes.XKI_ANIM))&&!AmlRoutes.xkiAnimations(g))throw new IOException("Для включения IFP нужен XkiLoader с поддержкой анимаций и проверенным AssetsPath");
+     if(enable)AmlRoutes.requireXki(g,touched.keySet());
      Map<String,List<Member>> current=stacks(old);
      List<String> nextOrder=new ArrayList<>(old);if(enable)nextOrder.add(id);else nextOrder.remove(id);
      Path temp=Files.createTempDirectory(state,"transaction-");Path copies=Files.createDirectory(temp.resolve("before"));List<Change> changes=new ArrayList<>();
@@ -120,13 +120,14 @@ final class AmlDeployment {
      for(Member m:others)if(!m.id.equals(excluded)&&!ConflictGuard.same(src,m.src))hits.add(new ConflictGuard.Hit(m.id,k,m.rel));
      if(others.isEmpty()&&(rel.startsWith("mods/")||rel.startsWith("cleo/"))){Path dst=AmlRoutes.destination(g,rel);if(Files.isRegularFile(dst,LinkOption.NOFOLLOW_LINKS)&&!ConflictGuard.same(src,dst))hits.add(new ConflictGuard.Hit("Внешний файл: "+rel,k,rel));}
      if(hits.size()>1000)throw new IOException("Слишком много конфликтов AML");
-   }return hits;
+   }hits.addAll(XkiConflicts.hits(g,active,p,excluded));if(hits.size()>1000)throw new IOException("Слишком много конфликтов AML");return hits;
  }
  Map<String,List<String>> audit()throws IOException{
    Map<String,List<String>> result=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-   for(var entry:stacks(readOrder()).entrySet()){List<Member> all=entry.getValue();Map<String,String> hashes=new HashMap<>();if(all.size()>1){for(Member a:all)hashes.put(a.id,digest(a.src));for(Member a:all)for(Member b:all)if(!a.id.equals(b.id)&&!hashes.get(a.id).equals(hashes.get(b.id)))ConflictGuard.addReason(result,a.id,a.rel+" · разные данные с "+b.id+"; применяется "+top(all).id);}
+   Map<String,List<Member>> active=stacks(readOrder());
+   for(var entry:active.entrySet()){List<Member> all=entry.getValue();Map<String,String> hashes=new HashMap<>();if(all.size()>1){for(Member a:all)hashes.put(a.id,digest(a.src));for(Member a:all)for(Member b:all)if(!a.id.equals(b.id)&&!hashes.get(a.id).equals(hashes.get(b.id)))ConflictGuard.addReason(result,a.id,a.rel+" · разные данные с "+b.id+"; применяется "+top(all).id);}
      if(!all.isEmpty()){Member a=top(all);Path dst=AmlRoutes.destination(g,a.rel);Path original=baseline(entry.getKey());if((a.rel.startsWith("mods/")||a.rel.startsWith("cleo/"))&&Files.isRegularFile(original,LinkOption.NOFOLLOW_LINKS)&&!ConflictGuard.same(original,a.src))ConflictGuard.addReason(result,a.id,a.rel+" · заменён внешний файл, оригинал сохранён");if(!digest(dst).equals(digest(a.src)))ConflictGuard.addReason(result,a.id,a.rel+" · фактический файл изменён или отсутствует");}
-   }return result;
+   }XkiConflicts.audit(g,active,result);return result;
  }
  boolean owns(String rel)throws IOException{return stacks(readOrder()).containsKey(key(rel));}
 }

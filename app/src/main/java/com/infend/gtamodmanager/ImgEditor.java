@@ -5,15 +5,80 @@ import java.nio.file.*;
 import java.util.*;
 /** Rebuild an existing VER2 archive, preserving entry order and untouched sector data. */
 final class ImgEditor {
- static boolean supported(String n){return Set.of("dff","txd","ifp").contains(ModEngine.extension(n));}
+ static boolean supported(String n){return Set.of("dff","txd","ifp","col").contains(ModEngine.extension(n));}
  static long sectors(long n){return (n+2047)/2048;}
  static void validate(File file,String name)throws IOException{
-   if(!supported(name)||file.length()<12||file.length()>65535L*2048)throw new IOException("Неверный размер DFF/TXD/IFP: "+name);
+   if(!supported(name)||file.length()<12||file.length()>65535L*2048)throw new IOException("Неверный размер DFF/TXD/IFP/COL: "+name);
    if(ModEngine.extension(name).equals("ifp")){validateIfp(file,name);return;}
+   if(ModEngine.extension(name).equals("col")){validateCol(file,name);return;}
    byte[] header;try(InputStream in=new FileInputStream(file)){header=in.readNBytes(12);}
    ByteBuffer b=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
    long type=Integer.toUnsignedLong(b.getInt()),size=Integer.toUnsignedLong(b.getInt());
    if(type!=(ModEngine.extension(name).equals("dff")?16:22)||size==0||size>file.length()-12)throw new IOException("Неверный заголовок RenderWare: "+name);
+ }
+ // XkiLoader 1.5 RegisterImgArchive recognizes these streamed types.
+ static boolean archiveSupported(String name){return supported(name)||Set.of("ipl","dat","rrr").contains(ModEngine.extension(name));}
+ static void validateCol(File file,String name)throws IOException{
+   try(RandomAccessFile in=new RandomAccessFile(file,"r")){
+     while(in.getFilePointer()<in.length()){
+       long start=in.getFilePointer(),left=in.length()-start;
+       if(left<32)throw new IOException("Усечённый COL: "+name);
+       byte[] type=new byte[4];in.readFully(type);
+       long size=Integer.toUnsignedLong(Integer.reverseBytes(in.readInt()));
+       if(!Set.of("COLL","COL2","COL3","COL4").contains(new String(type,java.nio.charset.StandardCharsets.US_ASCII))||size<24||size>left-8)throw new IOException("Неверный заголовок COL: "+name);
+       in.seek(start+8+size);
+     }
+   }
+ }
+ static void validateArchiveResource(File file,String name)throws IOException{
+   if(supported(name)){validate(file,name);return;}
+   if(!archiveSupported(name)||AmlRoutes.rejected(name)||file.length()==0||file.length()>65535L*2048)throw new IOException("Недопустимый ресурс IMG: "+name);
+   if(ModEngine.extension(name).equals("ipl")){
+     byte[] h;try(InputStream in=new FileInputStream(file)){h=in.readNBytes(4);}
+     if(!Arrays.equals(h,new byte[]{'b','n','r','y'}))throw new IOException("В IMG требуется бинарный IPL (bnry), текстовый IPL устанавливается через data/maps: "+name);
+   }
+ }
+ static List<ImgImport.Item> loaderEntries(RandomAccessFile in)throws IOException{
+   List<ImgImport.Item> entries=ImgImport.table(in);
+   for(ImgImport.Item entry:entries)if(!archiveSupported(entry.name)||AmlRoutes.rejected(entry.name))throw new IOException("XkiLoader IMG: неподдерживаемая/системная запись "+entry.name);
+   return entries;
+ }
+ static void validEntryName(String name)throws IOException{
+   if(!name.matches("[a-zA-Z0-9_+.-]{1,24}")||!ModEngine.safePath(name).equals(name)||!archiveSupported(name)||AmlRoutes.rejected(name))throw new IOException("Недопустимое имя записи IMG (до 24 ASCII): "+name);
+ }
+ /** Build a real independent VER2 from supplied resources, optionally extending
+  * a supplied verified IMG. Never fetch or copy original game assets. */
+ static void overlay(File supplied,File target,Map<String,File> changes)throws IOException{
+   if(supplied!=null&&supplied.getCanonicalFile().equals(target.getCanonicalFile()))throw new IOException("IMG источник совпадает с назначением");
+   Map<String,File> normalized=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);for(var change:changes.entrySet()){
+     validEntryName(change.getKey());validateArchiveResource(change.getValue(),change.getKey());
+     if(normalized.putIfAbsent(change.getKey(),change.getValue())!=null)throw new IOException("Повтор записи IMG: "+change.getKey());
+   }
+   try(RandomAccessFile source=supplied==null?null:new RandomAccessFile(supplied,"r");RandomAccessFile out=new RandomAccessFile(target,"rw")){
+     List<ImgImport.Item> entries=source==null?List.of():loaderEntries(source);
+     Set<String> old=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);for(ImgImport.Item i:entries)old.add(i.name);
+     List<String> additions=new ArrayList<>();for(String n:normalized.keySet())if(!old.contains(n))additions.add(n);
+     int count=entries.size()+additions.size();if(count==0||count>100000)throw new IOException("Некорректное число записей IMG");
+     out.setLength(0);long offset=sectors(8+32L*count)*2048;out.setLength(offset);
+     out.writeBytes("VER2");out.writeInt(Integer.reverseBytes(count));
+     byte[] buffer=new byte[65536],zeros=new byte[2048];int index=0;
+     List<String> names=new ArrayList<>();for(ImgImport.Item i:entries)names.add(i.name);names.addAll(additions);
+     for(String name:names){
+       ImgImport.Item original=index<entries.size()?entries.get(index):null;File replacement=normalized.get(name);
+       byte[] row=new byte[32];if(original!=null){source.seek(8+32L*index);source.readFully(row);}
+       else{byte[] n=name.getBytes(java.nio.charset.StandardCharsets.US_ASCII);System.arraycopy(n,0,row,8,n.length);}
+       long size=replacement==null?original.size:replacement.length(),padded=sectors(size)*2048;
+       if(padded<=0||padded>65535L*2048||offset>FileOperation.MAX_FILE-padded)throw new IOException("IMG превышает допустимый размер");
+       ByteBuffer b=ByteBuffer.wrap(row).order(ByteOrder.LITTLE_ENDIAN);b.putInt(0,(int)(offset/2048));
+       if(replacement!=null){b.putShort(4,(short)(padded/2048));b.putShort(6,(short)0);}
+       out.seek(8+32L*index);out.write(row);out.seek(offset);long left=size;
+       if(replacement==null){source.seek(original.offset);while(left>0){int n=(int)Math.min(left,buffer.length);source.readFully(buffer,0,n);out.write(buffer,0,n);left-=n;}}
+       else try(InputStream in=new FileInputStream(replacement)){while(left>0){int n=in.read(buffer,0,(int)Math.min(left,buffer.length));if(n<0)throw new IOException("Ресурс IMG изменился");out.write(buffer,0,n);left-=n;}if(in.read()!=-1)throw new IOException("Ресурс IMG изменился");}
+       if(padded>size)out.write(zeros,0,(int)(padded-size));offset+=padded;index++;
+     }
+     out.setLength(offset);out.getFD().sync();
+   }
+   try(RandomAccessFile verify=new RandomAccessFile(target,"r")){loaderEntries(verify);}
  }
  // San Andreas uses ANP3; older uncompressed ANPK containers are also accepted
  // by SA. Header and bounds checks, not a guarantee of animation/skeleton compatibility.
@@ -52,7 +117,7 @@ final class ImgEditor {
    }
  }
  static List<String> list(File source)throws IOException{
-   List<String> names=new ArrayList<>();try(RandomAccessFile r=new RandomAccessFile(source,"r")){for(ImgImport.Item x:ImgImport.table(r))if(supported(x.name))names.add(x.name);}
+   List<String> names=new ArrayList<>();try(RandomAccessFile r=new RandomAccessFile(source,"r")){for(ImgImport.Item x:ImgImport.table(r))if(archiveSupported(x.name)&&!AmlRoutes.rejected(x.name))names.add(x.name);}
    names.sort(String.CASE_INSENSITIVE_ORDER);return names;
  }
  static void rebuild(File source,File target,Map<String,File> changes,FileOperation.Progress progress)throws IOException{
@@ -60,7 +125,7 @@ final class ImgEditor {
    try(RandomAccessFile in=new RandomAccessFile(source,"r");RandomAccessFile out=new RandomAccessFile(target,"rw")){
      List<ImgImport.Item> entries=ImgImport.table(in);Set<String> all=new HashSet<>();for(ImgImport.Item item:entries)all.add(item.name);
      if(!all.containsAll(changes.keySet()))throw new IOException("Файл замены не найден в IMG");
-     for(var x:changes.entrySet())validate(x.getValue(),x.getKey());
+     for(var x:changes.entrySet())validateArchiveResource(x.getValue(),x.getKey());
      out.setLength(0);long offset=sectors(8+32L*entries.size())*2048;out.setLength(offset);
      byte[] buf=new byte[65536],zero=new byte[2048];int index=0;
      in.seek(0);byte[] head=new byte[8];in.readFully(head);out.seek(0);out.write(head);

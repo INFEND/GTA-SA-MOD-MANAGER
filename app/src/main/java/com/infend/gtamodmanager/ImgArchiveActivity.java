@@ -36,8 +36,8 @@ public final class ImgArchiveActivity extends Activity {
    if(!Environment.isExternalStorageManager()){
      label("Для редактирования локальных IMG нужен доступ ко всем файлам.");action("Разрешить доступ","shield",true,()->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception e){startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));}});return;
    }
-   if(snapshot==null){label("Массовая замена моделей DFF и текстур TXD по имени записи. Перед каждой записью создаётся полная резервная копия.");action("Открыть IMG","folder",true,this::pickImg);label("Путь по умолчанию: Android_unprotected/data/com.rockstargames.gtasa/files/models. Можно открыть IMG из Download.");return;}
-   LinearLayout card=GarageUi.card(this);card.addView(GarageUi.text(this,snapshot.file.getName(),20,GarageUi.TEXT,true));card.addView(GarageUi.caption(this,ArchivePicker.detail(snapshot.file)));card.addView(GarageUi.caption(this,snapshot.file.getParent()));card.addView(GarageUi.text(this,"Записей: "+snapshot.count+" · DFF/TXD/IFP: "+snapshot.names.size(),14,accent,true));GarageUi.append(body,card,10);
+   if(snapshot==null){label("Массовая замена DFF, TXD, COL, IFP и других поддерживаемых ресурсов по имени записи. Перед каждой записью создаётся полная резервная копия.");action("Открыть IMG","folder",true,this::pickImg);label("Путь по умолчанию: Android_unprotected/data/com.rockstargames.gtasa/files/models. Можно открыть IMG из Download.");return;}
+   LinearLayout card=GarageUi.card(this);card.addView(GarageUi.text(this,snapshot.file.getName(),20,GarageUi.TEXT,true));card.addView(GarageUi.caption(this,ArchivePicker.detail(snapshot.file)));card.addView(GarageUi.caption(this,snapshot.file.getParent()));card.addView(GarageUi.text(this,"Записей: "+snapshot.count+" · Ресурсов для замены: "+snapshot.names.size(),14,accent,true));GarageUi.append(body,card,10);
    action("Массовая замена","plus",true,this::pickResources);
    if(plan!=null){action("План замены · "+plan.replacements.size(),"layers",false,this::preview);action("Отчёт импорта · "+plan.skipped.size(),"info",false,this::report);}
    action("Содержимое IMG","folder",false,()->selectNames("Содержимое IMG",snapshot.names,false,null));
@@ -54,7 +54,7 @@ public final class ImgArchiveActivity extends Activity {
    if(rel.toLowerCase(Locale.ROOT).startsWith("android_unprotected/obb/"))throw new IOException("OBB не изменяются");
    GamePaths g=new GamePaths(base.toPath());
    if(f.toPath().startsWith(g.root)){
-     if(!f.toPath().startsWith(g.files))throw new IOException("Для GTA разрешены только IMG в каталоге files");
+     if(!f.toPath().startsWith(g.files)&&!f.toPath().startsWith(g.root.resolve("xkiloader")))throw new IOException("Для GTA разрешены только IMG в files или xkiloader");
      if(!g.ready())throw new IOException("Каталог GTA недоступен");
      String target=g.root.relativize(f.toPath()).toString().replace('\\','/');
      if(new ModEngine(g).aml.owns(target))throw new IOException("IMG принадлежит активному моду. Сначала отключи мод в менеджере.");
@@ -69,7 +69,7 @@ public final class ImgArchiveActivity extends Activity {
  }
  void pickResources(){
    try{
-     new ArchivePicker(this,this::prepare).configure("Файлы для замены","Сопоставить",false,n->ImgEditor.supported(n)||RecursiveArchives.FORMATS.contains(ModEngine.extension(n)),new File(storage(),"Download/GTASAMODS"),"last-img-input").show();
+     new ArchivePicker(this,this::prepare).configure("Файлы для замены","Сопоставить",false,n->ImgEditor.archiveSupported(n)||RecursiveArchives.FORMATS.contains(ModEngine.extension(n)),new File(storage(),"Download/GTASAMODS"),"last-img-input").show();
    }catch(Exception e){alert(e.getMessage());}
  }
  void prepare(List<Uri> uris){
