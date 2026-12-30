@@ -46,10 +46,10 @@ public final class AutoInstallActivity extends Activity {
    File f=remembered();label("APK: "+(f==null?"не выбран":f.getName()+(f.isFile()?"":" · отсутствует"))+"\nКлюч: "+(WorkshopVault.configured(this)?"сохранён локально":"не настроен"),14);
    button("Выбрать / изменить APK",this::chooseApk);button("Настроить ключ подписи один раз",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),KEY));
    if(WorkshopVault.configured(this))button("Удалить сохранённый ключ",()->job("Удаление ключа",()->{WorkshopVault.clear(this);return ()->render();}));
-   button("＋ Выбрать архивы и установить",this::pick);
+   button("＋ Выбрать несколько модов и установить",this::pick);button("Выбрать в системном проводнике",this::systemPick);
    if(f!=null)button("Установить подготовленный APK",this::installApk);
    button("Ручная мастерская / откат",()->startActivity(new Intent(this,ApkWorkshopActivity.class).putExtra("apk",prefs().getString("apk",""))));
-   label("Выбирай только доверенные архивы. Перед импортом полностью закрой GTA. Поддерживаются вложенные ZIP/RAR/7Z до 8 уровней. Моды включаются автоматически. Подпись и резервная копия обязательны. Android может запросить подтверждение установки.",13);
+   label("Выбирай только доверенные архивы. Перед импортом полностью закрой GTA. Поддерживаются вложенные ZIP/RAR/7Z до 8 уровней. Моды включаются автоматически. Без IMG автоустановка не открывает APK и не требует ключ. В мастерской при прямой замене ресурсов подпись и резервная копия обязательны. Android может запросить подтверждение установки.",13);
    if(!last.isEmpty()){label(last,14);button("Копировать отчёт",()->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("GMM",last)));}
  }
  void alert(String s){if(alive)new AlertDialog.Builder(this).setTitle("GTA SA MOD MANAGER").setMessage(s).setPositiveButton("OK",null).show();}
@@ -71,13 +71,16 @@ public final class AutoInstallActivity extends Activity {
    }catch(Exception e){alert(e.getMessage());}
  }
  void remember(File raw){job("Проверка APK",()->{File f=checked(raw);metadata(f);ApkEditor.requireCert(ApkEditor.verifiedCert(f),cert());prefs().edit().putString("apk",f.getAbsolutePath()).apply();return ()->render();});}
- void pick(){startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),PICK);}
+ void pick(){try{new ArchivePicker(this,this::process).show();}catch(IOException e){alert(e.getMessage());}}
+ void systemPick(){startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),PICK);}
  @Override protected void onActivityResult(int request,int result,Intent data){
    super.onActivityResult(request,result,data);if(result!=RESULT_OK||data==null)return;
    if(request==KEY&&data.getData()!=null){keyDialog(data.getData());return;}
    if(request!=PICK)return;LinkedHashSet<Uri> uris=new LinkedHashSet<>();
-   if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++)uris.add(data.getClipData().getItemAt(i).getUri());else if(data.getData()!=null)uris.add(data.getData());
-   if(!uris.isEmpty())process(new ArrayList<>(uris));
+   if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++){Uri u=data.getClipData().getItemAt(i).getUri();if(u!=null)uris.add(u);}
+   if(data.getData()!=null)uris.add(data.getData());
+   ArrayList<Uri> extra=data.getParcelableArrayListExtra(Intent.EXTRA_STREAM);if(extra!=null)for(Uri u:extra)if(u!=null)uris.add(u);
+   if(!uris.isEmpty())process(new ArrayList<>(uris));else alert("Проводник не передал ни одного файла");
  }
  void keyDialog(Uri uri){
    LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);Spinner format=new Spinner(this);format.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"PKCS12","JKS","BKS"}));form.addView(format);
@@ -88,36 +91,47 @@ public final class AutoInstallActivity extends Activity {
    }).show();
  }
  String display(Uri uri)throws IOException{
-   if("file".equals(uri.getScheme())){File file=new File(uri.getPath()).getCanonicalFile();File root=new File(getFilesDir(),"mod-downloads").getCanonicalFile();if(!file.toPath().startsWith(root.toPath())||!file.isFile())throw new IOException("Недопустимый путь архива");return file.getName();}
+   if("file".equals(uri.getScheme()))return localFile(uri).getName();
    try(android.database.Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)return c.getString(0);}
    throw new IOException("Имя файла недоступно");
  }
+ File localFile(Uri uri)throws IOException{
+   File raw=new File(uri.getPath()),file=raw.getCanonicalFile(),downloads=new File(getFilesDir(),"mod-downloads").getCanonicalFile();
+   boolean privateDownload=file.toPath().startsWith(downloads.toPath());
+   if(!file.isFile()||!ArchivePicker.supported(file.getName())||Files.isSymbolicLink(raw.toPath())||(!privateDownload&&!ArchivePicker.within(Environment.getExternalStorageDirectory(),raw)))throw new IOException("Недопустимый путь мода");
+   return file;
+ }
+ InputStream openMod(Uri uri)throws IOException{return "file".equals(uri.getScheme())?new FileInputStream(localFile(uri)):getContentResolver().openInputStream(uri);}
  void process(List<Uri> uris){
    job("Автоматическая установка",()->{
      AutoRouter.Result report=new AutoRouter.Result();File root=getExternalFilesDir(null);if(root==null)throw new IOException("Внешнее хранилище недоступно");
-     Path work=Files.createTempDirectory(root.toPath(),"auto-batch-");boolean patched=false;File original=remembered();
+     Path work=Files.createTempDirectory(root.toPath(),"auto-batch-");boolean patched=false;report.line("Выбрано файлов: "+uris.size());
      try{
        ModEngine engine=null;try{engine=new ModEngine(Environment.getExternalStorageDirectory().toPath().resolve("GTASA"));}catch(IOException ex){report.line("! Mod Loader недоступен: "+ex.getMessage());}
-       if(!direct&&engine==null)report.line("! Mod Loader отсутствует: подходящие ресурсы будут направлены в настроенный APK.");
+       if(!direct&&engine==null)report.line("! Mod Loader отсутствует. Только IMG могут быть направлены в APK.");
        int index=0;for(Uri uri:uris){
          String name="Архив "+(++index);
          try{
            name=display(uri);step("Распаковка "+index+"/"+uris.size()+" · "+name);
            Path part=Files.createTempDirectory(work,"package-");List<RecursiveArchives.Item> items;
-           try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Нет доступа");items=RecursiveArchives.unpack(part,in,name);}
+           try(InputStream in=openMod(uri)){if(in==null)throw new IOException("Нет доступа");items=RecursiveArchives.unpack(part,in,name);}
            if(engine!=null)AutoRouter.installLoader(engine,Environment.getExternalStorageDirectory().toPath(),name,items,direct,report);
-           else for(var x:items){if(AutoRouter.docs(x))continue;if(AutoRouter.forbidden(x.path)||CleoManager.TYPES.contains(ModEngine.extension(x.leaf()))||ModEngine.extension(x.leaf()).equals("lua"))report.skip(x.path+" · нужен соответствующий загрузчик");else report.apk.add(x);}
+           else AutoRouter.withoutLoader(items,direct,report);
            report.line("Пакет "+index+": "+name);
            // Loader-only data no longer needed. Retain APK candidates until final combined rewrite.
            Set<File> keep=new HashSet<>();for(var x:report.apk)keep.add(x.file);for(var x:items)if(!keep.contains(x.file))Files.deleteIfExists(x.file.toPath());
          }catch(Exception ex){report.skip(name+" · "+ex.getMessage());}
        }
-       if(!report.apk.isEmpty()){
+       if(report.apk.isEmpty()){
+         report.line("✓ APK и подпись пропущены: нет ресурсов для APK.");
+       }else{
          try{
-           File apk=checked(original);PackageInfo metadata=metadata(apk);byte[] cert=cert(),initial=ApkEditor.hash(apk);ApkEditor.requireCert(ApkEditor.verifiedCert(apk),cert);ApkEditor.Key key=WorkshopVault.load(this);ApkEditor.requireCert(key.cert.getEncoded(),cert);
-           if(apk.getUsableSpace()<apk.length()*3+256L*1024*1024)throw new IOException("Недостаточно места для пересборки и копии");
-           AutoApk.Plan plan=AutoApk.plan(apk,work,report.apk,report,this::step);int count=AutoApk.materialize(plan,work,this::step);
-           if(count>0){
+           File apk=checked(remembered());AutoApk.Plan plan=AutoApk.plan(apk,work,report.apk,report,this::step);
+           if(plan.files.isEmpty()&&plan.inner.isEmpty())report.line("✓ Пересборка и подпись пропущены: нет подходящих замен.");
+           else{
+             PackageInfo metadata=metadata(apk);byte[] cert=cert(),initial=ApkEditor.hash(apk);ApkEditor.requireCert(ApkEditor.verifiedCert(apk),cert);ApkEditor.Key key=WorkshopVault.load(this);ApkEditor.requireCert(key.cert.getEncoded(),cert);
+             if(apk.getUsableSpace()<apk.length()*3+256L*1024*1024)throw new IOException("Недостаточно места для пересборки и копии");
+             int count=AutoApk.materialize(plan,work,this::step);
              File unsigned=File.createTempFile(".gmm-auto-unsigned-",".apk",apk.getParentFile()),signed=null;
              try{signed=File.createTempFile(".gmm-auto-signed-",".apk",apk.getParentFile());step("Сборка APK");ApkEditor.rewrite(apk,unsigned,plan.files,this::step);step("Подпись APK");ApkEditor.sign(unsigned,signed,key,metadata.applicationInfo.minSdkVersion);metadata(signed);ApkEditor.requireCert(ApkEditor.verifiedCert(signed),cert);ApkEditor.verifyContent(apk,signed,plan.files,this::step);Files.deleteIfExists(unsigned.toPath());File backup=ApkEditor.commit(apk,signed,initial,this::step);patched=true;report.active+=count;report.line("✓ APK: "+count+" замен. Оригинал: "+backup.getName());}
              finally{Files.deleteIfExists(unsigned.toPath());if(signed!=null)Files.deleteIfExists(signed.toPath());}

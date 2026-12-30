@@ -33,6 +33,8 @@ final class AutoRouter {
    if(base.size()>1)throw new IOException("Несколько ресурсов с именем "+leaf);return null;
  }
  static boolean isImg(String n){return ModEngine.extension(n).equals("img");}
+ static boolean requiresApk(String name,boolean direct){return direct||isImg(name);}
+ static void withoutLoader(List<RecursiveArchives.Item> items,boolean direct,Result result){for(var x:items){if(docs(x))continue;if(forbidden(x.path)||CleoManager.TYPES.contains(ModEngine.extension(x.leaf()))||ModEngine.extension(x.leaf()).equals("lua"))result.skip(x.path+" · нужен соответствующий загрузчик или ручная установка");else if(requiresApk(x.leaf(),direct))result.apk.add(x);else result.skip(x.path+" · Mod Loader недоступен");}}
  static final class Result{
    final List<String> lines=new ArrayList<>();final List<RecursiveArchives.Item> apk=new ArrayList<>();
    int active,skipped;
@@ -55,8 +57,8 @@ final class AutoRouter {
        if(ext.equals("lua")){
          try{LuaManager l=new LuaManager(storage,engine.root);try(InputStream in=new FileInputStream(x.file)){l.add(name,in);}result.ok("Lua / "+name);}catch(Exception e){result.skip(name+" · "+e.getMessage());}continue;
        }
-       if(direct||isImg(name)){result.apk.add(x);continue;}
-       String path=loaderPath(x.path);if(path==null){result.apk.add(x);continue;}
+       if(requiresApk(name,direct)){result.apk.add(x);continue;}
+       String path=loaderPath(x.path);if(path==null){result.skip(x.path+" · нет поддерживаемого пути Mod Loader; APK не затрагивается");continue;}
        if(!seen.add(path.toLowerCase(Locale.ROOT))){result.skip(x.path+" · конфликт внутри пакета: "+path);continue;}
        try{if(x.file.length()==0)throw new IOException("пустой файл");ModBackup.validateFile(path);
          if(ImgEditor.supported(name))ImgEditor.validate(x.file,name);
