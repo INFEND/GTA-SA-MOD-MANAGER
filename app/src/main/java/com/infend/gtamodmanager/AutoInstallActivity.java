@@ -23,8 +23,8 @@ public final class AutoInstallActivity extends Activity {
  volatile CompletableFuture<ConflictGuard.Choice> pendingConflict;
  volatile BatchControl queue;
  static final int INSTALL_PERMISSION=403;
- final rikka.shizuku.Shizuku.OnRequestPermissionResultListener installPermission=(code,result)->{if(code==INSTALL_PERMISSION)runOnUiThread(()->{if(!alive)return;if(result==PackageManager.PERMISSION_GRANTED)installPrivileged();else alert("Разрешение Shizuku не предоставлено. Можно использовать системную установку.");});};
  boolean busy,alive=true,direct,installPending,chooseOnStart;LinearLayout body;ProgressDialog progress;String last="";int accent=0xff72e0a0;
+ final rikka.shizuku.Shizuku.OnRequestPermissionResultListener installPermission=(code,result)->{if(code==INSTALL_PERMISSION)runOnUiThread(()->{if(!alive)return;if(result==PackageManager.PERMISSION_GRANTED)installPrivileged();else alert("Разрешение Shizuku не предоставлено. Можно использовать системную установку.");});};
  @Override public void onCreate(Bundle saved){super.onCreate(saved);rikka.shizuku.Shizuku.addRequestPermissionResultListener(installPermission);direct=getIntent().getBooleanExtra("direct",false);render();
    if(saved==null&&Environment.isExternalStorageManager()){
      String archive=getIntent().getStringExtra("download");
