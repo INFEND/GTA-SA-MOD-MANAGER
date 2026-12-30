@@ -79,7 +79,7 @@ public final class MainActivity extends Activity {
             button("Обновить список",this::render);button("Корзина модов",this::trash);button("Приоритеты Mod Loader",this::priorityMenu);button("Аудит конфликтов",()->run("Проверка модов",()->engine().conflictAudit()));button("Безопасный режим · все компоненты GMM",this::safeModeMenu);
             title("Скрипты");button("Управление CLEO",this::cleoList);button("Управление Lua",this::luaList);
         }else if(page==2){
-            title("Импорт");if(!ready){label("Сначала настрой Mod Loader на главной.");return;}
+            title("Импорт");button("APK-мастерская · замена IMG и ресурсов",()->startActivity(new Intent(this,ApkWorkshopActivity.class)));if(!ready){label("Сначала настрой Mod Loader на главной.");return;}
             button("Умный импорт смешанного архива",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),MIXED_IMPORT));
             button("Импорт игровых файлов ZIP / RAR / 7Z",this::pick);button("Импорт CLEO-файлов и архивов",this::pickCleo);button("Импорт Lua для MonetLoader",this::pickLua);
             button("Извлечь DFF/TXD из PC IMG",()->chooseSpecial(false));button("Импорт ARM64-плагина (отключён)",()->chooseSpecial(true));button("Проверить .so / ASI / DLL",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),ELF_INSPECT));
@@ -88,12 +88,12 @@ public final class MainActivity extends Activity {
             title("Профили и резервные копии");
             if(ready){button("Сохранить профиль активных модов",this::saveProfile);button("Применить профиль",this::applyProfile);button("Экспорт модов в ZIP",()->backupPrompt(false));button("Восстановить моды из ZIP",()->backupPrompt(true));button("Снимок доступных данных GTA",this::snapshotPrompt);button("Восстановить отсутствующие файлы снимка",this::restoreSnapshotPrompt);button("Восстановить конфигурацию Mod Loader",this::configRecovery);}
             else label("Для резервирования модов настрой Mod Loader на главной.");
-            title("Экспорт игры");button("Экспорт APK и split APK",()->exportGamePrompt(false));button("Android/data и OBB через Shizuku",this::protectedExportConnect);title("Сохранения");button("Сохранения через Shizuku",this::shizukuSaves);button("Создать копию файла сохранения",this::chooseSave);button("Экспорт резервной копии",this::chooseBackup);
+            title("Экспорт игры");button("APK-мастерская · откат и установка",()->startActivity(new Intent(this,ApkWorkshopActivity.class)));button("Экспорт APK и split APK",()->exportGamePrompt(false));button("Android/data и OBB через Shizuku",this::protectedExportConnect);title("Сохранения");button("Сохранения через Shizuku",this::shizukuSaves);button("Создать копию файла сохранения",this::chooseSave);button("Экспорт резервной копии",this::chooseBackup);
         }else if(page==4){
             title("Каталог модов");button("Поиск модов в GitHub",this::githubSearch);button("Каталог по категориям",this::catalog);button("Поиск в каталоге источников",this::catalogSearch);button("Скачать архив по HTTPS-ссылке",this::downloadPrompt);button("Скачанные архивы",this::downloadList);label("Результаты поиска не являются гарантией совместимости.");
         }else{
             title("Настройки");button("Проверка обновлений",this::checkUpdate);button("Фоновая проверка · "+UpdateWorker.label(this),this::updateSettings);button("Цвет акцента · "+NAMES[Math.max(0,Math.min(NAMES.length-1,getPreferences(0).getInt("accent",0)))],()->new AlertDialog.Builder(this).setTitle("Цвет акцента").setSingleChoiceItems(NAMES,getPreferences(0).getInt("accent",0),(d,n)->{getPreferences(0).edit().putInt("accent",n).apply();d.dismiss();render();}).setNegativeButton("Закрыть",null).show());
-            label("Менеджер не меняет APK, IMG или OBB. Защищённые сохранения доступны только через разрешённый Shizuku или ручной импорт.");
+            label("APK-мастерская изменяет только выбранную копию в Download, с резервированием и проверкой подписи. OBB не меняются. Защищённые сохранения доступны только через разрешённый Shizuku или ручной импорт.");
         }
     }
     private CleoManager cleo()throws IOException{if(!access())throw new IOException("Нет доступа к файлам");return new CleoManager(Paths.get(ROOT));}
