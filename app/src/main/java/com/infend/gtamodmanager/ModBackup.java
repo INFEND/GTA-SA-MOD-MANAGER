@@ -16,6 +16,11 @@ final class ModBackup {
  static void validateFile(String rel)throws IOException{
    if(!ModEngine.safePath(rel).equals(rel)||!ModEngine.SAFE.contains(ModEngine.extension(rel))||ModEngine.docs(rel)||rel.toLowerCase(Locale.ROOT).endsWith("modloader.ini")||rel.toLowerCase(Locale.ROOT).endsWith("plugins.ini")||rel.toLowerCase(Locale.ROOT).startsWith("android/")||rel.toLowerCase(Locale.ROOT).contains("/android/"))throw new IOException("Неподдерживаемый файл: "+rel);
  }
+ static boolean nativeFile(String rel){return !rel.contains("/")&&rel.toLowerCase(Locale.ROOT).endsWith(".so")&&!rel.toLowerCase(Locale.ROOT).startsWith("libstd.")&&!Set.of("libgame.so","libmodloader.so","libaml.so","libcleo.so","libshadowhook.so").contains(rel.toLowerCase(Locale.ROOT));}
+ static void validateBackupFile(String rel,Path path)throws IOException{
+   if(nativeFile(rel)){if(!ModEngine.safePath(rel).equals(rel))throw new IOException("Некорректный путь");NativeImport.validate(path);}
+   else validateFile(rel);
+ }
  static String exportMods(ModEngine e,OutputStream out)throws IOException{
    int count=0,groups=0;long total=0;Set<String> seen=new HashSet<>();
    try(ZipOutputStream z=new ZipOutputStream(new BufferedOutputStream(out))){
@@ -27,7 +32,7 @@ final class ModBackup {
            if(Files.isSymbolicLink(p))throw new IOException("Символическая ссылка: "+p);
            if(Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS))continue;
            if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS))throw new IOException("Необычный файл: "+p);
-           String rel=folder.relativize(p).toString().replace('\\','/');validateFile(rel);
+           String rel=folder.relativize(p).toString().replace('\\','/');validateBackupFile(rel,p);
            String path=(inactive?"disabled/":"active/")+n+"/"+rel;
            if(!seen.add(path.toLowerCase(Locale.ROOT))||++count>COUNT)throw new IOException("Повтор или лимит файлов");
            z.putNextEntry(new ZipEntry(path));long size=0;try(InputStream in=Files.newInputStream(p)){byte[] b=new byte[65536];int k;while((k=in.read(b))!=-1){size+=k;total+=k;if(size>ModEngine.LIMIT||total>TOTAL)throw new IOException("Лимит копии 4 ГиБ / 1 ГиБ на файл");z.write(b,0,k);}}z.closeEntry();hasFiles=true;
@@ -48,10 +53,10 @@ final class ModBackup {
          if(x.isDirectory()||++count>COUNT)throw new IOException("Некорректная запись или лимит файлов");
          String path=ModEngine.safePath(x.getName());if(!path.equals(x.getName())||!seen.add(path.toLowerCase(Locale.ROOT)))throw new IOException("Повтор или небезопасный путь");
          String[] parts=path.split("/",3);if(parts.length!=3||!Set.of("active","disabled").contains(parts[0]))throw new IOException("Некорректная структура копии");
-         id(parts[1]);validateFile(parts[2]);String key=parts[0]+"/"+parts[1].toLowerCase(Locale.ROOT);Path dir=groups.get(key);
+         id(parts[1]);if(!nativeFile(parts[2]))validateFile(parts[2]);String key=parts[0]+"/"+parts[1].toLowerCase(Locale.ROOT);Path dir=groups.get(key);
          if(dir==null){if(groups.size()>=1000)throw new IOException("Лимит 1000 модов");String name=ModEngine.cleanName(parts[1].substring(ModEngine.PREFIX.length()));dir=Files.createDirectory(stage.resolve(ModEngine.PREFIX+name+"_restore_"+UUID.randomUUID().toString().substring(0,8)));groups.put(key,dir);}
          Path target=dir.resolve(parts[2]).normalize();if(!target.startsWith(dir))throw new IOException("Выход из каталога");Files.createDirectories(target.getParent());
-         long bytes=0;try(OutputStream o=Files.newOutputStream(target,StandardOpenOption.CREATE_NEW)){byte[] b=new byte[65536];int k;while((k=z.read(b))!=-1){bytes+=k;total+=k;if(bytes>ModEngine.LIMIT||total>TOTAL)throw new IOException("Лимит распаковки");o.write(b,0,k);}}z.closeEntry();
+         long bytes=0;try(OutputStream o=Files.newOutputStream(target,StandardOpenOption.CREATE_NEW)){byte[] b=new byte[65536];int k;while((k=z.read(b))!=-1){bytes+=k;total+=k;if(bytes>ModEngine.LIMIT||total>TOTAL)throw new IOException("Лимит распаковки");o.write(b,0,k);}}validateBackupFile(parts[2],target);z.closeEntry();
        }
      }
      if(groups.isEmpty())throw new IOException("Пустая копия");
