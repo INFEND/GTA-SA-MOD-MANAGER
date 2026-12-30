@@ -1,0 +1,30 @@
+package com.infend.gtamodmanager;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+/** Local category hints. These are inferred from files, not a claim of game compatibility. */
+final class ModVisuals {
+ static final String[] CATEGORIES={"Все категории","Персонажи","Транспорт","Модели и текстуры","Графика","Анимации","Карты и объекты","Звук","Скрипты","Плагины","Данные и прочее"};
+ static int classify(String name,Set<String> ext){
+   String n=name.toLowerCase(Locale.ROOT).replace('_',' ').replace('-',' ');
+   if(ext.contains("so"))return 9;
+   if(ext.contains("lua")||ext.contains("csi")||ext.contains("csa")||ext.contains("cs"))return 8;
+   if(ext.contains("ifp"))return 5;
+   if(ext.contains("wav")||ext.contains("mp3"))return 7;
+   if(ext.contains("ipl")||ext.contains("ide")||ext.contains("col"))return 6;
+   if(n.matches(".*(timecyc|graphics|effects|график|погод).*")||ext.contains("fxp"))return 4;
+   if(ext.contains("dff")||ext.contains("txd")||ext.contains("png")){
+     if(n.matches(".*(peds|skin|character|player|pedestrian|персонаж|скин|одежд).*"))return 1;
+     if(n.matches(".*(vehicle|cars|trucks|car pack|transport|транспорт|машин|авто).*"))return 2;
+     return 3;
+   }return 10;
+ }
+ static int category(Path folder,String name)throws IOException{
+   Set<String> types=new HashSet<>();int count=0;
+   try(var paths=Files.walk(folder)){for(Path p:(Iterable<Path>)paths::iterator){
+     if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS))continue;
+     if(++count>100000)break;types.add(ModEngine.extension(p.getFileName().toString()));
+   }}return classify(name,types);
+ }
+ static String icon(int category){switch(category){case 1:return "layers";case 2:return "layers";case 3:return "layers";case 4:return "palette";case 5:return "play";case 6:return "layers";case 7:return "file";case 8:return "code";case 9:return "code";default:return "archive";}}
+}

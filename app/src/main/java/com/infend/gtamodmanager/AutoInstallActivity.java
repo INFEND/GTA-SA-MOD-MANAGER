@@ -53,7 +53,7 @@ public final class AutoInstallActivity extends Activity {
    button("＋ Выбрать несколько модов и установить",this::pick);button("Выбрать в системном проводнике",this::systemPick);
    CheckBox shizuku=new CheckBox(this);shizuku.setText("Устанавливать GTA через Shizuku (с разрешением)");shizuku.setChecked(prefs().getBoolean("shizuku-install",false));body.addView(shizuku);
    shizuku.setOnCheckedChangeListener((v,checked)->prefs().edit().putBoolean("shizuku-install",checked).apply());
-   if(f!=null){button("Установить подготовленный APK",this::installApk);button("Установить системным способом",this::installSystem);button("Восстановить отдельные ресурсы APK",this::recoveryMenu);}
+   if(f!=null){button("Установить подготовленный APK",this::installApk);button("Установить системным способом",this::installSystem);button("Восстановить отдельные ресурсы APK",this::recoveryMenu);button("Восстановить файлы внутри IMG",this::imgRecoveryMenu);}
    button("Ручная мастерская / откат",()->startActivity(new Intent(this,ApkWorkshopActivity.class).putExtra("apk",prefs().getString("apk",""))));
    label("Выбирай только доверенные архивы. Перед импортом полностью закрой GTA. Поддерживаются вложенные ZIP/RAR/7Z до 8 уровней. Моды включаются автоматически. Без IMG автоустановка не открывает APK и не требует ключ. В мастерской при прямой замене ресурсов подпись и резервная копия обязательны. Android может запросить подтверждение установки.",13);
    if(!last.isEmpty()){label(last,14);button("Копировать отчёт",()->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("GMM",last)));}
@@ -144,6 +144,7 @@ public final class AutoInstallActivity extends Activity {
            if(engine!=null)AutoRouter.installLoader(engine,Environment.getExternalStorageDirectory().toPath(),name,items,direct,report,this::resolveConflict);
            else AutoRouter.withoutLoader(items,direct,report);
            report.line("Пакет "+index+": "+name);
+           for(InstallHistory.Item installed:report.installed.subList(start,report.installed.size()))if(installed.type.equals("mod"))try{ModPreviews.save(this,installed.name,items);}catch(Exception ex){report.line("! Миниатюра не сохранена: "+ex.getMessage());}
            // Loader-only data no longer needed. Retain APK candidates until final combined rewrite.
            Set<File> keep=new HashSet<>();for(var x:report.apk)keep.add(x.file);for(var x:items)if(!keep.contains(x.file))Files.deleteIfExists(x.file.toPath());
          }catch(Exception ex){report.skip(name+" · "+ex.getMessage());}
@@ -171,13 +172,35 @@ public final class AutoInstallActivity extends Activity {
      }
    });
  }
- void recoveryMenu(){
+ void recoveryMenu(){selectRecoveryBackup(false);}
+ void imgRecoveryMenu(){selectRecoveryBackup(true);}
+ void selectRecoveryBackup(boolean inner){
    File original=remembered();if(original==null)return;
    try{
      File apk=checked(original);File[] backups=apk.getParentFile().listFiles(x->x.isFile()&&x.getName().startsWith(apk.getName()+".gmm-backup-")&&x.getName().endsWith(".apk"));
      if(backups==null||backups.length==0){alert("Нет резервных APK");return;}Arrays.sort(backups,Comparator.comparing(File::getName).reversed());
-     new AlertDialog.Builder(this).setTitle("Источник оригинальных ресурсов").setItems(Arrays.stream(backups).map(File::getName).toArray(String[]::new),(d,w)->recoveryInspect(apk,backups[w])).setNegativeButton("Отмена",null).show();
+     new AlertDialog.Builder(this).setTitle("Источник оригинальных ресурсов").setItems(Arrays.stream(backups).map(File::getName).toArray(String[]::new),(d,w)->{if(inner)chooseRecoveryImg(apk,backups[w]);else recoveryInspect(apk,backups[w]);}).setNegativeButton("Отмена",null).show();
    }catch(Exception e){alert(e.getMessage());}
+ }
+ void chooseRecoveryImg(File original,File backup){
+   job("Поиск изменённых IMG",()->{File apk=checked(original),old=checked(backup);metadata(apk);metadata(old);byte[] expected=cert();ApkEditor.requireCert(ApkEditor.verifiedCert(apk),expected);ApkEditor.requireCert(ApkEditor.verifiedCert(old),expected);
+     List<String> names=new ArrayList<>();for(String n:ApkResourceRecovery.different(apk,old))if(AutoRouter.isImg(n))names.add(n);
+     return ()->{if(names.isEmpty()){alert("Изменённых IMG нет");return;}new AlertDialog.Builder(this).setTitle("Выбери IMG").setItems(names.toArray(new String[0]),(d,w)->inspectImgRecovery(apk,old,names.get(w))).setNegativeButton("Отмена",null).show();};
+   });
+ }
+ void inspectImgRecovery(File apk,File old,String name){
+   job("Сравнение файлов внутри IMG",()->{File root=getExternalFilesDir(null);if(root==null)throw new IOException("Хранилище недоступно");
+     try(BatchWorkspace workspace=BatchWorkspace.open(root.toPath())){
+       File current=Files.createTempFile(workspace.work,"current-",".img").toFile(),backup=Files.createTempFile(workspace.work,"backup-",".img").toFile();
+       ApkEditor.extract(checked(apk),name,current);ApkEditor.extract(checked(old),name,backup);
+       List<String> changed=ImgResourceRecovery.different(current,backup,this::step);
+       return ()->{if(changed.isEmpty()){alert("Нет отличающихся записей, существующих в обеих версиях IMG");return;}
+         boolean[] selected=new boolean[changed.size()];new AlertDialog.Builder(this).setTitle("Восстановить файлы · "+name).setMultiChoiceItems(changed.toArray(new String[0]),selected,(d,w,v)->selected[w]=v).setNegativeButton("Отмена",null).setPositiveButton("Восстановить",(d,w)->{
+           List<String> chosen=new ArrayList<>();for(int i=0;i<selected.length;i++)if(selected[i])chosen.add(changed.get(i));if(chosen.isEmpty()){alert("Ничего не выбрано");return;}recoverResources(apk,old,chosen,name);
+         }).show();
+       };
+     }
+   });
  }
  void recoveryInspect(File original,File backup){
    job("Сравнение APK",()->{File apk=checked(original),old=checked(backup);metadata(apk);metadata(old);byte[] expected=cert();ApkEditor.requireCert(ApkEditor.verifiedCert(apk),expected);ApkEditor.requireCert(ApkEditor.verifiedCert(old),expected);
@@ -189,14 +212,20 @@ public final class AutoInstallActivity extends Activity {
      };
    });
  }
- void recoverResources(File original,File backup,List<String> chosen){
+ void recoverResources(File original,File backup,List<String> chosen){recoverResources(original,backup,chosen,null);}
+ void recoverResources(File original,File backup,List<String> chosen,String img){
    job("Откат ресурсов APK",()->{
      File apk=checked(original),old=checked(backup);PackageInfo info=metadata(apk);metadata(old);byte[] expected=cert(),initial=ApkEditor.hash(apk);
      ApkEditor.requireCert(ApkEditor.verifiedCert(apk),expected);ApkEditor.requireCert(ApkEditor.verifiedCert(old),expected);ApkEditor.Key key=WorkshopVault.load(this);ApkEditor.requireCert(key.cert.getEncoded(),expected);
      if(apk.getUsableSpace()<apk.length()*3+256L*1024*1024)throw new IOException("Недостаточно свободного места");
      File root=getExternalFilesDir(null);if(root==null)throw new IOException("Хранилище недоступно");
      try(BatchWorkspace workspace=BatchWorkspace.open(root.toPath())){
-       Map<String,File> files=ApkResourceRecovery.extractSelected(old,workspace.work,chosen);
+       Map<String,File> files;
+       if(img==null)files=ApkResourceRecovery.extractSelected(old,workspace.work,chosen);
+       else{
+         File current=Files.createTempFile(workspace.work,"current-",".img").toFile(),originalImg=Files.createTempFile(workspace.work,"backup-",".img").toFile(),result=Files.createTempFile(workspace.work,"result-",".img").toFile();
+         ApkEditor.extract(apk,img,current);ApkEditor.extract(old,img,originalImg);ImgResourceRecovery.restore(current,originalImg,result,chosen,this::step);Files.delete(current.toPath());Files.delete(originalImg.toPath());files=Map.of(img,result);
+       }
        File unsigned=File.createTempFile(".gmm-auto-unsigned-",".apk",apk.getParentFile()),signed=null;
        try{
          signed=File.createTempFile(".gmm-auto-signed-",".apk",apk.getParentFile());ApkEditor.rewrite(apk,unsigned,files,this::step);step("Подпись восстановленного APK");ApkEditor.sign(unsigned,signed,key,info.applicationInfo.minSdkVersion);metadata(signed);ApkEditor.requireCert(ApkEditor.verifiedCert(signed),expected);ApkEditor.verifyContent(apk,signed,files,this::step);Files.deleteIfExists(unsigned.toPath());File prior=ApkEditor.commit(apk,signed,initial,this::step);
