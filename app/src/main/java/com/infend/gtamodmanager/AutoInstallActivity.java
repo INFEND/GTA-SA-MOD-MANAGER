@@ -105,8 +105,8 @@ public final class AutoInstallActivity extends Activity {
  void process(List<Uri> uris){
    job("Автоматическая установка",()->{
      AutoRouter.Result report=new AutoRouter.Result();File root=getExternalFilesDir(null);if(root==null)throw new IOException("Внешнее хранилище недоступно");
-     Path work=Files.createTempDirectory(root.toPath(),"auto-batch-");boolean patched=false;report.line("Выбрано файлов: "+uris.size());
-     try{
+     boolean patched=false;report.line("Выбрано файлов: "+uris.size());
+     try(BatchWorkspace workspace=BatchWorkspace.open(root.toPath())){Path work=workspace.work;if(workspace.cleaned>0)report.line("Очищено временных папок прошлых автоустановок: "+workspace.cleaned);
        ModEngine engine=null;try{engine=new ModEngine(Environment.getExternalStorageDirectory().toPath().resolve("GTASA"));}catch(IOException ex){report.line("! Mod Loader недоступен: "+ex.getMessage());}
        if(!direct&&engine==null)report.line("! Mod Loader отсутствует. Только IMG могут быть направлены в APK.");
        int index=0;for(Uri uri:uris){
@@ -140,7 +140,7 @@ public final class AutoInstallActivity extends Activity {
          }catch(Exception e){report.skip("APK не изменён: "+e.getMessage()+"; компоненты для APK не установлены");for(var item:report.apk)report.line("Не установлен в APK: "+item.path);}
        }
        final boolean launch=patched;String result=report.report();return ()->{last=result;render();if(launch)installApk();};
-     }finally{ModEngine.deleteTree(work);}
+     }
    });
  }
  void installApk(){

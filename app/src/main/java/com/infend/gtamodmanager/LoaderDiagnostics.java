@@ -29,6 +29,7 @@ final class LoaderDiagnostics {
      for(String plugin:new String[]{"std.asi","std.stream","cleo","monetloader"})b.append("\n").append(plugin).append(": ").append(low.contains(plugin)?"упоминается в логе":"нет в последних 128 КиБ");
      int errors=0;List<String> lines=new ArrayList<>();for(String l:log.split("\n")){String s=l.toLowerCase(Locale.ROOT);if(s.contains("error")||s.contains("failed")||s.contains("no handler")||s.contains("crash")||s.contains("undefined symbol")){errors++;if(lines.size()==30)lines.remove(0);lines.add(l.length()>500?l.substring(0,500):l);}}
      b.append("\nПодозрительные строки: ").append(errors).append("\n").append(String.join("\n",lines));
+     b.append("\n\nПодсказки по ошибкам:\n").append(CrashHints.analyze(log));
    }
    return b.append("\n\nЭто диагностика файлов и логов, а не подтверждение запуска плагинов.").toString();
  }

@@ -50,10 +50,11 @@ final class AutoVersions {
        Path previous=a?active:off;
        if(!old.hash.equals(digest(previous)))throw new IOException("Предыдущая версия изменена вручную. Автообновление отменено: "+old.id);
        if(old.hash.equals(hash)){
-         if(b)e.toggle(old.id,true);
+         if(b){ConflictGuard.check(e,plan,old.id);e.toggle(old.id,true);}
          return new Outcome(old.id,null,b,b?"Уже установленный мод включён":"Точная копия уже установлена; дубликат не создан");
        }
        // Update only the previously tracked package. Install new first, then retire old.
+       ConflictGuard.check(e,plan,old.id);
        String id=e.install(plan);boolean retired=false;
        try{
          if(a){e.toggle(old.id,false);retired=true;}
@@ -66,6 +67,7 @@ final class AutoVersions {
        return new Outcome(id,old.id,true,"Обновлён пакет; предыдущая версия сохранена отключённой: "+old.id);
      }
    }
+   ConflictGuard.check(e,plan,null);
    String id=e.install(plan);
    try{save(rec,id,hash);}catch(IOException|RuntimeException ex){try{e.remove(id,false);}catch(IOException rollback){ex.addSuppressed(rollback);}throw ex;}
    return new Outcome(id,null,true,"Новый пакет");
