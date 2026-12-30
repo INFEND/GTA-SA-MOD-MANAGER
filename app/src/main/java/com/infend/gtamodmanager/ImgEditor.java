@@ -19,7 +19,7 @@ final class ImgEditor {
    names.sort(String.CASE_INSENSITIVE_ORDER);return names;
  }
  static void rebuild(File source,File target,Map<String,File> changes,ApkEditor.Progress progress)throws IOException{
-   if(changes.isEmpty()||changes.size()>100||source.getCanonicalFile().equals(target.getCanonicalFile()))throw new IOException("Неверный план IMG");
+   if(changes.isEmpty()||changes.size()>100000||source.getCanonicalFile().equals(target.getCanonicalFile()))throw new IOException("Неверный план IMG");
    try(RandomAccessFile in=new RandomAccessFile(source,"r");RandomAccessFile out=new RandomAccessFile(target,"rw")){
      List<ImgImport.Item> entries=ImgImport.table(in);Set<String> all=new HashSet<>();for(ImgImport.Item item:entries)all.add(item.name);
      if(!all.containsAll(changes.keySet()))throw new IOException("Файл замены не найден в IMG");

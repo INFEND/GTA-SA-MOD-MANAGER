@@ -22,7 +22,14 @@ public final class AutoInstallActivity extends Activity {
  final ExecutorService worker=Executors.newSingleThreadExecutor();
  boolean busy,alive=true,direct,installPending,chooseOnStart;LinearLayout body;ProgressDialog progress;String last="";int accent=0xff72e0a0;
  @Override public void onCreate(Bundle saved){super.onCreate(saved);direct=getIntent().getBooleanExtra("direct",false);render();
-   if(saved==null&&getIntent().getBooleanExtra("pick",false)&&Environment.isExternalStorageManager())pick();
+   if(saved==null&&Environment.isExternalStorageManager()){
+     String archive=getIntent().getStringExtra("download");
+     if(archive!=null){try{
+       File base=new File(getFilesDir(),"mod-downloads").getCanonicalFile(),file=new File(archive).getCanonicalFile();
+       if(!file.toPath().startsWith(base.toPath())||!file.isFile()||!RecursiveArchives.FORMATS.contains(ModEngine.extension(file.getName())))throw new IOException("Архив недоступен");
+       process(List.of(Uri.fromFile(file)));
+     }catch(Exception e){alert(e.getMessage());}}else if(getIntent().getBooleanExtra("pick",false))pick();
+   }
  }
  @Override public void onResume(){super.onResume();if(!busy&&body!=null)render();if(installPending&&getPackageManager().canRequestPackageInstalls()){installPending=false;installApk();}}
  @Override public void onDestroy(){alive=false;worker.shutdown();super.onDestroy();}
@@ -81,6 +88,7 @@ public final class AutoInstallActivity extends Activity {
    }).show();
  }
  String display(Uri uri)throws IOException{
+   if("file".equals(uri.getScheme())){File file=new File(uri.getPath()).getCanonicalFile();File root=new File(getFilesDir(),"mod-downloads").getCanonicalFile();if(!file.toPath().startsWith(root.toPath())||!file.isFile())throw new IOException("Недопустимый путь архива");return file.getName();}
    try(android.database.Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)return c.getString(0);}
    throw new IOException("Имя файла недоступно");
  }
@@ -90,7 +98,7 @@ public final class AutoInstallActivity extends Activity {
      Path work=Files.createTempDirectory(root.toPath(),"auto-batch-");boolean patched=false;File original=remembered();
      try{
        ModEngine engine=null;try{engine=new ModEngine(Environment.getExternalStorageDirectory().toPath().resolve("GTASA"));}catch(IOException ex){report.line("! Mod Loader недоступен: "+ex.getMessage());}
-       if(!direct&&engine==null)throw new IOException("Mod Loader не найден. Настрой его или открой APK-мастерскую.");
+       if(!direct&&engine==null)report.line("! Mod Loader отсутствует: подходящие ресурсы будут направлены в настроенный APK.");
        int index=0;for(Uri uri:uris){
          String name="Архив "+(++index);
          try{
@@ -114,7 +122,7 @@ public final class AutoInstallActivity extends Activity {
              try{signed=File.createTempFile(".gmm-auto-signed-",".apk",apk.getParentFile());step("Сборка APK");ApkEditor.rewrite(apk,unsigned,plan.files,this::step);step("Подпись APK");ApkEditor.sign(unsigned,signed,key,metadata.applicationInfo.minSdkVersion);metadata(signed);ApkEditor.requireCert(ApkEditor.verifiedCert(signed),cert);ApkEditor.verifyContent(apk,signed,plan.files,this::step);Files.deleteIfExists(unsigned.toPath());File backup=ApkEditor.commit(apk,signed,initial,this::step);patched=true;report.active+=count;report.line("✓ APK: "+count+" замен. Оригинал: "+backup.getName());}
              finally{Files.deleteIfExists(unsigned.toPath());if(signed!=null)Files.deleteIfExists(signed.toPath());}
            }
-         }catch(Exception e){report.skip("APK не изменён: "+e.getMessage()+"; компоненты для APK не установлены");}
+         }catch(Exception e){report.skip("APK не изменён: "+e.getMessage()+"; компоненты для APK не установлены");for(var item:report.apk)report.line("Не установлен в APK: "+item.path);}
        }
        final boolean launch=patched;String result=report.report();return ()->{last=result;render();if(launch)installApk();};
      }finally{ModEngine.deleteTree(work);}

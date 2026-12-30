@@ -87,7 +87,7 @@ final class ApkEditor {
    }
  }
  static void rewrite(File source,File unsigned,Map<String,File> replacement,Progress progress)throws IOException{
-   if(replacement.isEmpty()||replacement.size()>100)throw new IOException("Выбери 1–100 ресурсов");
+   if(replacement.isEmpty()||replacement.size()>MAX_ENTRIES)throw new IOException("Недопустимое количество ресурсов APK");
    Set<String> found=new HashSet<>(),seen=new HashSet<>();
    try(ZipFile z=ZipFile.builder().setFile(source).get();ZipArchiveOutputStream out=new ZipArchiveOutputStream(unsigned)){
      out.setUseZip64(Zip64Mode.Never);out.setLevel(1);
