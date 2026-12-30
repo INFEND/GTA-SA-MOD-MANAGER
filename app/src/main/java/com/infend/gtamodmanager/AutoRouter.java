@@ -53,10 +53,14 @@ final class AutoRouter {
        if(docs(x)){continue;}
        if(forbidden(x.path)){result.skip(x.path+" · исполняемый или системный файл, только ручная установка");continue;}
        if(CleoManager.TYPES.contains(ext)){
-         try{CleoManager c=new CleoManager(engine.root);try(InputStream in=new FileInputStream(x.file)){c.importFile(name,in);}result.installed.add(new InstallHistory.Item("cleo",name));result.ok("CLEO / "+name);}catch(Exception e){result.skip(name+" · "+e.getMessage());}continue;
+         try{CleoManager c=new CleoManager(engine.root);Path copy=CleoManager.existing(c.saved,name);
+           if(copy!=null&&copy.getFileName().toString().equals(name)&&Arrays.equals(CleoManager.digest(copy),CleoManager.digest(x.file.toPath()))){int state=c.state(name);if(state==1){result.line("• CLEO уже установлен: "+name);continue;}if(state==0)c.enable(name);else throw new IOException("Скрипт изменён извне");}
+           else try(InputStream in=new FileInputStream(x.file)){c.importFile(name,in);}result.installed.add(new InstallHistory.Item("cleo",name));result.ok("CLEO / "+name);}catch(Exception e){result.skip(name+" · "+e.getMessage());}continue;
        }
        if(ext.equals("lua")){
-         try{LuaManager l=new LuaManager(storage,engine.root);try(InputStream in=new FileInputStream(x.file)){l.add(name,in);}result.installed.add(new InstallHistory.Item("lua",name));result.ok("Lua / "+name);}catch(Exception e){result.skip(name+" · "+e.getMessage());}continue;
+         try{LuaManager l=new LuaManager(storage,engine.root);Path copy=CleoManager.existing(l.saved,name);
+           if(copy!=null&&copy.getFileName().toString().equals(name)&&Arrays.equals(CleoManager.digest(copy),CleoManager.digest(x.file.toPath()))){int state=l.state(name);if(state==1){result.line("• Lua уже установлен: "+name);continue;}if(state==0)l.enable(name);else throw new IOException("Скрипт изменён извне");}
+           else try(InputStream in=new FileInputStream(x.file)){l.add(name,in);}result.installed.add(new InstallHistory.Item("lua",name));result.ok("Lua / "+name);}catch(Exception e){result.skip(name+" · "+e.getMessage());}continue;
        }
        if(requiresApk(name,direct)){result.apk.add(x);continue;}
        String path=loaderPath(x.path);if(path==null){result.skip(x.path+" · нет поддерживаемого пути Mod Loader; APK не затрагивается");continue;}
@@ -68,7 +72,9 @@ final class AutoRouter {
      }
      if(!plan.files.isEmpty()){
        engine.findConflicts(plan);for(String conflict:plan.conflicts)result.line("! Совпадение в Mod Loader: "+conflict);
-       String id=engine.install(plan);result.installed.add(new InstallHistory.Item("mod",id));result.ok("Mod Loader / "+id+" ("+plan.files.size()+" файлов, включён)");
+       AutoVersions.Outcome outcome=new AutoVersions(engine).install(title,plan);
+       if(outcome.changed){result.installed.add(new InstallHistory.Item("mod",outcome.id));result.ok("Mod Loader / "+outcome.id+" ("+plan.files.size()+" файлов, включён)");}
+       result.line("• "+outcome.note);
      }
    }finally{ModEngine.deleteTree(stage);}
  }
