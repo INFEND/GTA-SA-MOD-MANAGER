@@ -68,7 +68,7 @@ public final class ModEngine {
     }
     void entry(Plan p,Set<String> seen,String original,InputStream in)throws IOException{
         if(archiveMetadata(original)){p.bytes+=drainMetadata(in,LIMIT-p.bytes);return;}
-        String rel=safePath(original);if(aml!=null){String target=AmlRoutes.route(rel);if(target==null){p.blocked.add(rel+" (не найден точный путь AML; используй автоустановку/APK)");p.bytes+=drainMetadata(in,LIMIT-p.bytes);return;}rel=target;}String low=rel.toLowerCase(Locale.ROOT);String ext=extension(rel);
+        String rel=safePath(original);if(aml!=null){String target=AmlRoutes.route(rel,aml.g,ModEngine.extension(rel).equals("ifp")&&AmlRoutes.xkiAnimations(aml.g));if(target==null){p.blocked.add(rel+" (не найден точный путь AML; используй автоустановку)");p.bytes+=drainMetadata(in,LIMIT-p.bytes);return;}rel=target;}String low=rel.toLowerCase(Locale.ROOT);String ext=extension(rel);
         if(!seen.add(low))throw new IOException("Повторяющийся путь: "+rel);
         boolean install=false;
         if(low.startsWith("android/")||low.contains("/android/data/")||low.contains("/android/obb/")||low.contains("/modloader/.data/")||low.endsWith("modloader.ini")||low.endsWith("plugins.ini"))p.blocked.add(rel+" (системный путь)");

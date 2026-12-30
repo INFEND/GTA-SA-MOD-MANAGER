@@ -11,6 +11,66 @@ final class AmlRoutes {
  static String canonFolder(String n){return n.equalsIgnoreCase("panmods")?"PanMods":n.toLowerCase(Locale.ROOT);}
  static boolean nativeName(String leaf){return !leaf.contains("/")&&leaf.toLowerCase(Locale.ROOT).matches("lib[a-z0-9_.+-]+\\.so")&&ModBackup.nativeFile(leaf)&&!BLOCK.contains(leaf.toLowerCase(Locale.ROOT))&&!leaf.toLowerCase(Locale.ROOT).contains("limitadjuster");}
  static boolean rejected(String leaf){String n=leaf.toLowerCase(Locale.ROOT);return BLOCK.contains(n)||n.matches("gtasasf[0-9]+\\.b")||Set.of("obb","apk","dex","dll","asi","exe","sh","bat","cmd","jar","scm","jks","p12","pem","luac","py","js").contains(ModEngine.extension(n));}
+ // XkiLoader 1.5 scans IFP files below General/AssetsPath and registers by name.
+ // Only the user's verified AML-local root is supported; never silently guess another root.
+ static final String XKI_ANIM="xkiloader/animations/";
+ static boolean ifpSource(String raw)throws IOException{
+   String n=ModEngine.safePath(raw).toLowerCase(Locale.ROOT);
+   if(!ModEngine.extension(n).equals("ifp")||n.contains("android_unprotected/obb/")||n.contains("android/obb/")||n.startsWith("obb/"))return false;
+   String[] parts=n.split("/");
+   for(int i=0;i<parts.length-1;i++)if(parts[i].startsWith("com.rockstargames.")&&!parts[i].equals(GamePaths.PKG))return false;
+   return parts[parts.length-1].matches("[a-z0-9_+.-]+\\.ifp");
+ }
+ static boolean xkiAnimations(GamePaths g)throws IOException{
+   Path plugin=destination(g,"mods/libXkiLoader64.so");
+   if(!Files.isRegularFile(plugin,LinkOption.NOFOLLOW_LINKS)){
+     plugin=destination(g,"mods/libXkiLoader.so");
+     if(!Files.isRegularFile(plugin,LinkOption.NOFOLLOW_LINKS))return false;
+   }
+   NativeImport.validate(plugin);
+   // The older plugin name alone is not proof of support. This marker exists
+   // in the user's v1.5 animation manager; never route to older builds blindly.
+   if(!hasIfpSupport(plugin))return false;
+   Path config=destination(g,"configs/XkiiGnss.xkiloader.ini");
+   if(!Files.isRegularFile(config,LinkOption.NOFOLLOW_LINKS)||Files.size(config)>256*1024)return false;
+   String section="",assets=null,enabled=null;
+   for(String line:Files.readAllLines(config,java.nio.charset.StandardCharsets.UTF_8)){
+     line=line.replace("\uFEFF","").trim();
+     if(line.isEmpty()||line.startsWith(";")||line.startsWith("#"))continue;
+     if(line.startsWith("[")&&line.endsWith("]")){section=line.substring(1,line.length()-1).trim();continue;}
+     if(!section.equalsIgnoreCase("General"))continue;
+     int split=line.indexOf('=');if(split<0)continue;
+     String key=line.substring(0,split).trim(),value=line.substring(split+1).trim();
+     if(key.equalsIgnoreCase("AssetsPath"))assets=value;
+     else if(key.equalsIgnoreCase("Enable"))enabled=value;
+   }
+   if(assets==null||(enabled!=null&&!Set.of("1","true","yes","on").contains(enabled.toLowerCase(Locale.ROOT))))return false;
+   // /sdcard is the normal alias for the primary shared storage.
+   String expected=g.root.resolve("xkiloader").toString();
+   while(assets.endsWith("/"))assets=assets.substring(0,assets.length()-1);
+   if(assets.startsWith("/sdcard/"))assets="/storage/emulated/0/"+assets.substring(8);
+   if(!assets.equals(expected))return false;
+   Path target=destination(g,XKI_ANIM+"ped.ifp").getParent();
+   return GamePaths.directory(target.getParent());
+ }
+ static boolean hasIfpSupport(Path library)throws IOException{
+   byte[] marker="[anim] Registered IFP".getBytes(java.nio.charset.StandardCharsets.US_ASCII),buf=new byte[65536];
+   int matched=0;
+   try(InputStream in=Files.newInputStream(library)){int n;while((n=in.read(buf))!=-1){for(int i=0;i<n;i++){
+     if(buf[i]==marker[matched]){if(++matched==marker.length)return true;}
+     else matched=buf[i]==marker[0]?1:0;
+   }}}
+   return false;
+ }
+ static String route(String raw,GamePaths g,boolean xki)throws IOException{
+   if(!ModEngine.extension(raw).equals("ifp"))return route(raw);
+   if(!ifpSource(raw))return null;
+   String n=ModEngine.safePath(raw),leaf=n.substring(n.lastIndexOf('/')+1).toLowerCase(Locale.ROOT);
+   if(xki)return XKI_ANIM+leaf;
+   // Never create a speculative animation path when the loader is missing.
+   if(leaf.equals("ped.ifp")&&Files.isRegularFile(destination(g,"files/anim/ped.ifp"),LinkOption.NOFOLLOW_LINKS))return "files/anim/ped.ifp";
+   return null; // Remaining IFP files must match an existing external IMG entry.
+ }
  static String route(String raw)throws IOException{
    String n=ModEngine.safePath(raw),leaf=n.substring(n.lastIndexOf('/')+1),ext=ModEngine.extension(leaf);if(rejected(leaf))return null;
    String[] p=n.split("/");String lower=n.toLowerCase(Locale.ROOT);
@@ -42,6 +102,7 @@ final class AmlRoutes {
    if(p[0].equals("mods"))ok=p.length==2&&nativeName(leaf);
    else if(p[0].equals("cleo"))ok=p.length==2&&CleoManager.TYPES.contains(ext);
    else if(p[0].equals("configs"))ok=Set.of("ini","cfg","txt","json","xml","dat","bin","png").contains(ext);
+   else if(p[0].equals("xkiloader"))ok=p.length==3&&p[1].equals("animations")&&leaf.matches("[a-z0-9_+.-]+\\.ifp");
    else if(p[0].equals("files")){
      if(p.length==2)ok=leaf.equalsIgnoreCase("fastman92limitAdjuster_GTASA.ini")||leaf.equalsIgnoreCase("Adjustable.cfg");
      else if(FOLDERS.contains(p[1].toLowerCase(Locale.ROOT)))ok=EXT.contains(ext)||p[1].equals("f92plugins")&&p.length==3&&nativeName(leaf);

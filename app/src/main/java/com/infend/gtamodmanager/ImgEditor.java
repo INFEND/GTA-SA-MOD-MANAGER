@@ -5,14 +5,51 @@ import java.nio.file.*;
 import java.util.*;
 /** Rebuild an existing VER2 archive, preserving entry order and untouched sector data. */
 final class ImgEditor {
- static boolean supported(String n){return Set.of("dff","txd").contains(ModEngine.extension(n));}
+ static boolean supported(String n){return Set.of("dff","txd","ifp").contains(ModEngine.extension(n));}
  static long sectors(long n){return (n+2047)/2048;}
  static void validate(File file,String name)throws IOException{
-   if(!supported(name)||file.length()<12||file.length()>65535L*2048)throw new IOException("Неверный размер DFF/TXD: "+name);
+   if(!supported(name)||file.length()<12||file.length()>65535L*2048)throw new IOException("Неверный размер DFF/TXD/IFP: "+name);
+   if(ModEngine.extension(name).equals("ifp")){validateIfp(file,name);return;}
    byte[] header;try(InputStream in=new FileInputStream(file)){header=in.readNBytes(12);}
    ByteBuffer b=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
    long type=Integer.toUnsignedLong(b.getInt()),size=Integer.toUnsignedLong(b.getInt());
    if(type!=(ModEngine.extension(name).equals("dff")?16:22)||size==0||size>file.length()-12)throw new IOException("Неверный заголовок RenderWare: "+name);
+ }
+ // San Andreas uses ANP3; older uncompressed ANPK containers are also accepted
+ // by SA. Header and bounds checks, not a guarantee of animation/skeleton compatibility.
+ static void validateIfp(File file,String name)throws IOException{
+   try(RandomAccessFile in=new RandomAccessFile(file,"r")){
+     long length=in.length();byte[] h=new byte[12];in.readFully(h);
+     String type=new String(h,0,4,java.nio.charset.StandardCharsets.US_ASCII);
+     long size=Integer.toUnsignedLong(ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN).getInt(4));
+     if(size==0||size>length)throw new IOException("Неверный размер IFP: "+name);
+     if(type.equals("ANP3")){
+       if(length<72)throw new IOException("Усечённый ANP3: "+name);
+       in.seek(32);long count=Integer.toUnsignedLong(Integer.reverseBytes(in.readInt()));
+       if(count==0||count>(length-36)/36)throw new IOException("Некорректное количество анимаций ANP3: "+name);
+       // Check all animation/bone records stay within the supplied file.
+       for(long i=0;i<count;i++){
+         if(in.getFilePointer()>length-36)throw new IOException("Усечённая анимация ANP3: "+name);
+         in.skipBytes(24);long bones=Integer.toUnsignedLong(Integer.reverseBytes(in.readInt()));in.skipBytes(8);
+         if(bones>(length-in.getFilePointer())/36)throw new IOException("Некорректное количество костей ANP3: "+name);
+         for(long j=0;j<bones;j++){
+           if(in.getFilePointer()>length-36)throw new IOException("Усечённая кость ANP3: "+name);
+           in.skipBytes(24);int frameType=Integer.reverseBytes(in.readInt());long frames=Integer.toUnsignedLong(Integer.reverseBytes(in.readInt()));in.skipBytes(4);
+           // GTA SA: float rotation / rotation+translation (1/2),
+           // compressed rotation / rotation+translation (3/4).
+           if(frameType<1||frameType>4)throw new IOException("Неподдерживаемый тип кадров ANP3: "+frameType+" · "+name);
+           long data=frames*(frameType==1?20:frameType==2?32:frameType==3?10:16);if(data>length-in.getFilePointer())throw new IOException("Усечённые кадры ANP3: "+name);
+           in.seek(in.getFilePointer()+data);
+         }
+       }
+     }else if(type.equals("ANPK")){
+       if(length<32||size>length-8||!new String(h,8,4,java.nio.charset.StandardCharsets.US_ASCII).equals("INFO"))throw new IOException("Некорректный ANPK: "+name);
+       long info=Integer.toUnsignedLong(Integer.reverseBytes(in.readInt()));
+       if(info<4||info>length-16)throw new IOException("Некорректный INFO ANPK: "+name);
+       long count=Integer.toUnsignedLong(Integer.reverseBytes(in.readInt()));
+       if(count==0||count>(length-16)/8)throw new IOException("Некорректное количество анимаций ANPK: "+name);
+     }else throw new IOException("Не распознан IFP (ANP3/ANPK): "+name);
+   }
  }
  static List<String> list(File source)throws IOException{
    List<String> names=new ArrayList<>();try(RandomAccessFile r=new RandomAccessFile(source,"r")){for(ImgImport.Item x:ImgImport.table(r))if(supported(x.name))names.add(x.name);}

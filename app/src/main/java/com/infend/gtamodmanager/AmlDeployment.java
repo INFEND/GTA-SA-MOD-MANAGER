@@ -84,7 +84,9 @@ final class AmlDeployment {
      recover();ModBackup.id(id);List<String> old=readOrder();validateOrder(old);if(old.contains(id)==enable)throw new IOException("Пакет уже в выбранном состоянии");
      Path from=(enable?e.disabled:e.mods).resolve(id),to=(enable?e.mods:e.disabled).resolve(id);
      if(Files.exists(to,LinkOption.NOFOLLOW_LINKS))throw new IOException("Дубликат пакета");
-     Map<String,Member> touched=members(id,from,enable);Map<String,List<Member>> current=stacks(old);
+     Map<String,Member> touched=members(id,from,enable);
+     if(enable&&touched.keySet().stream().anyMatch(k->k.startsWith(AmlRoutes.XKI_ANIM))&&!AmlRoutes.xkiAnimations(g))throw new IOException("Для включения IFP нужен XkiLoader с поддержкой анимаций и проверенным AssetsPath");
+     Map<String,List<Member>> current=stacks(old);
      List<String> nextOrder=new ArrayList<>(old);if(enable)nextOrder.add(id);else nextOrder.remove(id);
      Path temp=Files.createTempDirectory(state,"transaction-");Path copies=Files.createDirectory(temp.resolve("before"));List<Change> changes=new ArrayList<>();
      boolean pending=false;
