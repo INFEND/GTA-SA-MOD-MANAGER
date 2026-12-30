@@ -5,6 +5,7 @@ import java.util.*;
 import java.util.zip.*;
 import org.apache.commons.compress.archivers.sevenz.*;
 import com.github.junrar.Archive;
+import com.github.junrar.ArchiveOptions;
 import com.github.junrar.rarfile.FileHeader;
 final class ArchiveSupport {
  static ModEngine.Plan analyze(ModEngine e,InputStream in,String name)throws IOException{
@@ -27,7 +28,7 @@ final class ArchiveSupport {
             while((x=ar.getNextEntry())!=null){if(!w.start(x.getName(),x.isDirectory(),x.getSize()))continue;int n;while((n=ar.read(buf))!=-1)w.write(buf,0,n);w.finish();}
           }
         }else{
-          try(Archive ar=new Archive(source.toFile())){
+          try(Archive ar=new Archive(source.toFile(),ArchiveOptions.builder().maxDictionarySize(128L*1024*1024).build())){
             if(ar.isEncrypted())throw new IOException("Зашифрованный RAR");
             FileHeader x;while((x=ar.nextFileHeader())!=null){
               if(x.isEncrypted()||x.isSplitBefore()||x.isSplitAfter())throw new IOException("Парольные и многотомные RAR не поддерживаются");

@@ -13,5 +13,11 @@ public final class GtaSaveService extends IGtaSaves.Stub {
    try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(source)){return SaveRestore.restore(folder().toPath(),n,in,replace);}
    catch(IOException e){throw new IllegalStateException(e.getMessage());}
  }
+ @Override public synchronized String exportProtected(ParcelFileDescriptor output){
+   if(output==null)throw new IllegalArgumentException("Нет файла назначения");
+   try(OutputStream out=new ParcelFileDescriptor.AutoCloseOutputStream(output)){
+     return GameExport.protectedFiles(java.nio.file.Paths.get("/storage/emulated/0"),out);
+   }catch(IOException e){throw new IllegalStateException(e.getMessage());}
+ }
  @Override public void destroy(){System.exit(0);}
 }

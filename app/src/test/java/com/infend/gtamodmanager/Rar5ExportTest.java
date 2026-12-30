@@ -1,0 +1,26 @@
+package com.infend.gtamodmanager;
+import java.io.*;
+import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.zip.*;
+import org.junit.Test;
+import static org.junit.Assert.*;
+public class Rar5ExportTest {
+ // Public rarfile regression fixture, markokr/rarfile test/files/rar5-crc.rar,
+ // Git blob 2b087d70462137d93b62ac976fa39a4b67fbc06b.
+ @Test public void rar5RealArchive()throws Exception{
+  byte[] rar=Base64.getDecoder().decode("UmFyIRoHAQDz4YLrCwEFBwAGAQGAgIAAJjj1xBMDApQABJQAAIbqpZWAAAEDQ01UUkFSNSBhcmNoaXZlIC0gY3JjCgCE9vQaKAIDC7cABIAQpIMCoua3xYADAQpzdGVzdDEudHh0CgMCgMwgl+YozAHEqjRENCT6MutH+sRNfb3mBYCCCozBAyqVyiKbUBqT3UD8AEACANRgBDbtFfm3VIMqZE7NfB/ggt7NNjgCAxuAEASAEKSDAqLmt8WAAAEKc3Rlc3QyLnR4dBoDDoDMIJfmKMwBgBbjEgq00QGAcEUVCrTRATAwMAowMDEKMDAyCjAwMwowMDQKMDA1CjAwNgowMDcKMDA4CjAwOQowMTAKMDExCjAxMgowMTMKMDE0CjAxNQowMTYKMDE3CjAxOAowMTkKMDIwCjAyMQowMjIKMDIzCjAyNAowMjUKMDI2CjAyNwowMjgKMDI5CjAzMAowMzEKMDMyCjAzMwowMzQKMDM1CjAzNgowMzcKMDM4CjAzOQowNDAKMDQxCjA0MgowNDMKMDQ0CjA0NQowNDYKMDQ3CjA0OAowNDkKMDUwCjA1MQowNTIKMDUzCjA1NAowNTUKMDU2CjA1NwowNTgKMDU5CjA2MAowNjEKMDYyCjA2MwowNjQKMDY1CjA2NgowNjcKMDY4CjA2OQowNzAKMDcxCjA3MgowNzMKMDc0CjA3NQowNzYKMDc3CjA3OAowNzkKMDgwCjA4MQowODIKMDgzCjA4NAowODUKMDg2CjA4NwowODgKMDg5CjA5MAowOTEKMDkyCjA5MwowOTQKMDk1CjA5NgowOTcKMDk4CjA5OQoxMDAKMTAxCjEwMgoxMDMKMTA0CjEwNQoxMDYKMTA3CjEwOAoxMDkKMTEwCjExMQoxMTIKMTEzCjExNAoxMTUKMTE2CjExNwoxMTgKMTE5CjEyMAoxMjEKMTIyCjEyMwoxMjQKMTI1CjEyNgoxMjcKMTI4CjEyOQoxMzAKMTMxCjEzMgoxMzMKMTM0CjEzNQoxMzYKMTM3CjEzOAoxMzkKMTQwCjE0MQoxNDIKMTQzCjE0NAoxNDUKMTQ2CjE0NwoxNDgKMTQ5CjE1MAoxNTEKMTUyCjE1MwoxNTQKMTU1CjE1NgoxNTcKMTU4CjE1OQoxNjAKMTYxCjE2MgoxNjMKMTY0CjE2NQoxNjYKMTY3CjE2OAoxNjkKMTcwCjE3MQoxNzIKMTczCjE3NAoxNzUKMTc2CjE3NwoxNzgKMTc5CjE4MAoxODEKMTgyCjE4MwoxODQKMTg1CjE4NgoxODcKMTg4CjE4OQoxOTAKMTkxCjE5MgoxOTMKMTk0CjE5NQoxOTYKMTk3CjE5OAoxOTkKMjAwCjIwMQoyMDIKMjAzCjIwNAoyMDUKMjA2CjIwNwoyMDgKMjA5CjIxMAoyMTEKMjEyCjIxMwoyMTQKMjE1CjIxNgoyMTcKMjE4CjIxOQoyMjAKMjIxCjIyMgoyMjMKMjI0CjIyNQoyMjYKMjI3CjIyOAoyMjkKMjMwCjIzMQoyMzIKMjMzCjIzNAoyMzUKMjM2CjIzNwoyMzgKMjM5CjI0MAoyNDEKMjQyCjI0MwoyNDQKMjQ1CjI0NgoyNDcKMjQ4CjI0OQoyNTAKMjUxCjI1MgoyNTMKMjU0CjI1NQoyNTYKMjU3CjI1OAoyNTkKMjYwCjI2MQoyNjIKMjYzCjI2NAoyNjUKMjY2CjI2NwoyNjgKMjY5CjI3MAoyNzEKMjcyCjI3MwoyNzQKMjc1CjI3NgoyNzcKMjc4CjI3OQoyODAKMjgxCjI4MgoyODMKMjg0CjI4NQoyODYKMjg3CjI4OAoyODkKMjkwCjI5MQoyOTIKMjkzCjI5NAoyOTUKMjk2CjI5NwoyOTgKMjk5CjMwMAozMDEKMzAyCjMwMwozMDQKMzA1CjMwNgozMDcKMzA4CjMwOQozMTAKMzExCjMxMgozMTMKMzE0CjMxNQozMTYKMzE3CjMxOAozMTkKMzIwCjMyMQozMjIKMzIzCjMyNAozMjUKMzI2CjMyNwozMjgKMzI5CjMzMAozMzEKMzMyCjMzMwozMzQKMzM1CjMzNgozMzcKMzM4CjMzOQozNDAKMzQxCjM0MgozNDMKMzQ0CjM0NQozNDYKMzQ3CjM0OAozNDkKMzUwCjM1MQozNTIKMzUzCjM1NAozNTUKMzU2CjM1NwozNTgKMzU5CjM2MAozNjEKMzYyCjM2MwozNjQKMzY1CjM2NgozNjcKMzY4CjM2OQozNzAKMzcxCjM3MgozNzMKMzc0CjM3NQozNzYKMzc3CjM3OAozNzkKMzgwCjM4MQozODIKMzgzCjM4NAozODUKMzg2CjM4NwozODgKMzg5CjM5MAozOTEKMzkyCjM5MwozOTQKMzk1CjM5NgozOTcKMzk4CjM5OQo0MDAKNDAxCjQwMgo0MDMKNDA0CjQwNQo0MDYKNDA3CjQwOAo0MDkKNDEwCjQxMQo0MTIKNDEzCjQxNAo0MTUKNDE2CjQxNwo0MTgKNDE5CjQyMAo0MjEKNDIyCjQyMwo0MjQKNDI1CjQyNgo0MjcKNDI4CjQyOQo0MzAKNDMxCjQzMgo0MzMKNDM0CjQzNQo0MzYKNDM3CjQzOAo0MzkKNDQwCjQ0MQo0NDIKNDQzCjQ0NAo0NDUKNDQ2CjQ0Nwo0NDgKNDQ5CjQ1MAo0NTEKNDUyCjQ1Mwo0NTQKNDU1CjQ1Ngo0NTcKNDU4CjQ1OQo0NjAKNDYxCjQ2Mgo0NjMKNDY0CjQ2NQo0NjYKNDY3CjQ2OAo0NjkKNDcwCjQ3MQo0NzIKNDczCjQ3NAo0NzUKNDc2CjQ3Nwo0NzgKNDc5CjQ4MAo0ODEKNDgyCjQ4Mwo0ODQKNDg1CjQ4Ngo0ODcKNDg4CjQ4OQo0OTAKNDkxCjQ5Mgo0OTMKNDk0CjQ5NQo0OTYKNDk3CjQ5OAo0OTkKNTAwCjUwMQo1MDIKNTAzCjUwNAo1MDUKNTA2CjUwNwo1MDgKNTA5CjUxMAo1MTEKHXdWUQMFBAA=");
+  Path dir=Files.createTempDirectory("rar5-real");try{
+   Map<String,byte[]> got=ArchiveSupport.withZip(dir,new ByteArrayInputStream(rar),"test.rar",in->{Map<String,byte[]> result=new HashMap<>();try(ZipInputStream z=new ZipInputStream(in)){ZipEntry e;while((e=z.getNextEntry())!=null)result.put(e.getName(),z.readAllBytes());}return result;});
+   StringBuilder expected=new StringBuilder();for(int i=0;i<512;i++)expected.append(String.format(Locale.ROOT,"%03d\n",i));
+   assertArrayEquals(expected.toString().getBytes(StandardCharsets.US_ASCII),got.get("stest1.txt"));assertArrayEquals(expected.toString().getBytes(StandardCharsets.US_ASCII),got.get("stest2.txt"));
+  }finally{ModEngine.deleteTree(dir);}
+ }
+ @Test public void exportApks()throws Exception{
+  Path dir=Files.createTempDirectory("gmm-apks");try{Path a=dir.resolve("base.apk"),b=dir.resolve("split_config.arm64_v8a.apk");Files.write(a,new byte[]{1,2});Files.write(b,new byte[]{3,4});ByteArrayOutputStream out=new ByteArrayOutputStream();GameExport.apks(a.toString(),new String[]{b.toString()},"test",out);
+   Map<String,byte[]> got=new HashMap<>();try(ZipInputStream z=new ZipInputStream(new ByteArrayInputStream(out.toByteArray()))){ZipEntry e;while((e=z.getNextEntry())!=null)got.put(e.getName(),z.readAllBytes());}
+   assertArrayEquals(new byte[]{1,2},got.get("APK/base.apk"));assertArrayEquals(new byte[]{3,4},got.get("APK/split_config.arm64_v8a.apk"));assertTrue(new String(got.get("SHA256SUMS.txt"),StandardCharsets.UTF_8).contains("APK/base.apk"));
+  }finally{ModEngine.deleteTree(dir);}
+ }
+}
