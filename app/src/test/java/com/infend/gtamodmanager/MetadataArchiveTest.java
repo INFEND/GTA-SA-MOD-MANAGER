@@ -16,7 +16,7 @@ public class MetadataArchiveTest {
      byte[] data=AutoRouterTest.archive(Map.of("wrapper/peds.zip",nested,".DS_Store",new byte[]{2},"Thumbs.db",new byte[]{3}));
      List<RecursiveArchives.Item> files=RecursiveArchives.unpack(work,new ByteArrayInputStream(data),"gtav-peds-pack.zip");
      assertEquals(1,files.size());assertEquals("emmet.dff",files.get(0).leaf());
-     AutoRouter.Result result=new AutoRouter.Result();AutoRouter.installLoader(engine,root,"gtav-peds-pack.zip",files,false,result);
+     AutoRouter.Result result=new AutoRouter.Result();AutoRouter.installLoader(engine,root,"gtav-peds-pack.zip",files,result);
      assertEquals(1,result.active);assertEquals(0,result.skipped);assertTrue(Files.exists(engine.mods.resolve(engine.list(false).get(0)).resolve("emmet.dff")));
    }finally{ModEngine.deleteTree(root);}
  }

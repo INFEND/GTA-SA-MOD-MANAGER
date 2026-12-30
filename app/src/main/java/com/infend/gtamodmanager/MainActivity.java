@@ -29,7 +29,7 @@ public final class MainActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private LinearLayout body; private int accent; private boolean busy; private boolean inactive; private boolean alive=true; private int page=0; private int modState=0; private android.widget.ScrollView contentScroll; private int restoreModScroll; private volatile int renderGeneration; private String modQuery=""; private boolean onlyManaged=false; private int modCategory=0;
     private final Handler ui=new Handler(Looper.getMainLooper());
-    @Override public void onCreate(Bundle saved){GarageUi.applyTheme(this);super.onCreate(saved);if(saved!=null){page=saved.getInt("page",0);modQuery=saved.getString("query","");modCategory=saved.getInt("category",0);modState=saved.getInt("filter",0);onlyManaged=saved.getBoolean("managed",false);}rikka.shizuku.Shizuku.addRequestPermissionResultListener(shizukuPermission);render();UpdateWorker.schedule(this);}
+    @Override public void onCreate(Bundle saved){GarageUi.applyTheme(this);super.onCreate(saved);RetiredWorkshopCleanup.run(this);if(saved!=null){page=saved.getInt("page",0);modQuery=saved.getString("query","");modCategory=saved.getInt("category",0);modState=saved.getInt("filter",0);onlyManaged=saved.getBoolean("managed",false);}rikka.shizuku.Shizuku.addRequestPermissionResultListener(shizukuPermission);render();UpdateWorker.schedule(this);}
     @Override protected void onResume(){super.onResume();if(!busy&&body!=null)render();if(pendingInstall!=null&&getPackageManager().canRequestPackageInstalls()){File apk=pendingInstall;pendingInstall=null;try{Updates.install(this,apk);}catch(Exception e){alert(message(e));}}}
     @Override protected void onDestroy(){alive=false;rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shizukuPermission);closeSaveService();if(updateControl!=null)updateControl.action=1;worker.shutdown();super.onDestroy();}
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
@@ -46,12 +46,11 @@ public final class MainActivity extends Activity {
     private void go(int target){if(!busy){restoreModScroll=0;page=target;render();}}
     private void installMods(){startActivity(new Intent(this,AutoInstallActivity.class).putExtra("pick",true));}
     private void imgEditor(){startActivity(new Intent(this,ImgArchiveActivity.class));}
-    private void workshop(){startActivity(new Intent(this,AutoInstallActivity.class).putExtra("direct",true));}
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("page",page);b.putString("query",modQuery);b.putInt("category",modCategory);b.putInt("filter",modState);b.putBoolean("managed",onlyManaged);}
     @Override public void onBackPressed(){if(busy)return;if(page!=0)go(page==4?2:0);else super.onBackPressed();}
     private LinearLayout nav(){
         LinearLayout row=GarageUi.row(this);row.setPadding(dp(10),dp(6),dp(10),dp(6));row.setBackgroundColor(0xff080909);
-        String[] names={"Главная","Моды","Файлы","APK"};String[] icons={"home","layers","folder","apk"};int[] targets={0,1,2,6};
+        String[] names={"Главная","Моды","Файлы","IMG"};String[] icons={"home","layers","folder","archive"};int[] targets={0,1,2,6};
         int selected=page==3||page==5?0:page==4?2:page;
         for(int k=0;k<names.length;k++){final int target=targets[k];boolean active=selected==target;LinearLayout item=GarageUi.column(this);item.setGravity(Gravity.CENTER_HORIZONTAL|Gravity.CENTER_VERTICAL);item.setMinimumHeight(dp(58));
             FrameLayout iconBox=new FrameLayout(this);iconBox.setBackground(GarageUi.shape(this,active?GarageUi.tint(accent,33):Color.TRANSPARENT,0,14));
@@ -63,7 +62,7 @@ public final class MainActivity extends Activity {
     }
     private void render(){
         int generation=++renderGeneration;accent=GarageUi.accent(this);LinearLayout root=GarageUi.shell(this);
-        String[] labels={"GTA SA MOD MANAGER","Модификации","Файлы","Резервные копии","Каталог","Настройки","APK-мастерская"};
+        String[] labels={"GTA SA MOD MANAGER","Модификации","Файлы","Резервные копии","Каталог","Настройки","IMG-архивы"};
         root.addView(GarageUi.toolbar(this,labels[page],"INFEND  ·  v"+BuildConfig.VERSION_NAME,accent,page==3||page==4||page==5?()->go(page==4?2:0):null,"back",page==5?null:()->go(5),"settings","Настройки"));
         body=GarageUi.scrollBody(this,root);contentScroll=(ScrollView)body.getParent();root.addView(nav());root.setFocusableInTouchMode(true);root.requestFocus();getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         boolean ready=access()&&paths().ready(version());
@@ -112,14 +111,14 @@ public final class MainActivity extends Activity {
             title("Профили и резервные копии");
             if(ready){button("Сохранить профиль активных модов",this::saveProfile);button("Применить профиль",this::applyProfile);button("Экспорт модов в ZIP",()->backupPrompt(false));button("Восстановить моды из ZIP",()->backupPrompt(true));button("Снимок доступных данных GTA",this::snapshotPrompt);button("Восстановить отсутствующие файлы снимка",this::restoreSnapshotPrompt);button("Восстановить конфигурацию загрузчика",this::configRecovery);}
             else label("Для резервирования модов запусти GTA и предоставь доступ к файлам.");
-            title("Экспорт игры");button("APK-мастерская · откат и установка",()->startActivity(new Intent(this,AutoInstallActivity.class).putExtra("direct",true)));button("Экспорт APK и split APK",()->exportGamePrompt(false));button(amlMode()?"Экспорт Android_unprotected и OBB":"Android/data и OBB через Shizuku",this::protectedExportConnect);title("Сохранения");button(amlMode()?"Сохранения GTA 2.10":"Сохранения через Shizuku",this::shizukuSaves);button("Создать копию файла сохранения",this::chooseSave);button("Экспорт резервной копии",this::chooseBackup);
+            title("Экспорт игры");button("Резервная копия установленной игры (только чтение)",()->exportGamePrompt(false));button(amlMode()?"Экспорт Android_unprotected и OBB":"Android/data и OBB через Shizuku",this::protectedExportConnect);title("Сохранения");button(amlMode()?"Сохранения GTA 2.10":"Сохранения через Shizuku",this::shizukuSaves);button("Создать копию файла сохранения",this::chooseSave);button("Экспорт резервной копии",this::chooseBackup);
         }else if(page==4){
             title("Каталог модов");button("Поиск модов в GitHub",this::githubSearch);button("Каталог по категориям",this::catalog);button("Поиск в каталоге источников",this::catalogSearch);button("Скачать архив по HTTPS-ссылке",this::downloadPrompt);button("Скачанные архивы",this::downloadList);label("Результаты поиска не являются гарантией совместимости.");
         }else if(page==6){
-            apkHub();
+            imgHub();
         }else{
             title("Персонализация");button("Проверка обновлений",this::checkUpdate);button("Фоновая проверка · "+UpdateWorker.label(this),this::updateSettings);button("Цвет акцента · "+NAMES[Math.max(0,Math.min(NAMES.length-1,getPreferences(0).getInt("accent",0)))],this::pickAccent);
-            label("APK-мастерская изменяет выбранную копию в Download с проверкой подписи. OBB не изменяются. В 2.10 AML сохранения находятся в Android_unprotected/data.");
+            label("В 2.10 AML сохранения находятся в Android_unprotected/data. Обновления менеджера устанавливаются отдельно.");
         }
     }
     private void home(boolean ready){
@@ -148,15 +147,11 @@ public final class MainActivity extends Activity {
         Runnable[] actions={this::render,this::bulkMods,this::installHistory,this::trash,this::priorityMenu,()->run("Проверка модов",()->engine().conflictAudit()),this::safeModeMenu,this::cleoList,this::luaList};
         new AlertDialog.Builder(this).setTitle("Управление модами").setItems(names,(d,i)->{if(!busy)actions[i].run();}).setNegativeButton("Закрыть",null).show();
     }
-    private void apkHub(){
-        LinearLayout card=GarageUi.card(this);String path=getSharedPreferences("auto-apk-workshop",MODE_PRIVATE).getString("apk","");
-        card.addView(GarageUi.text(this,path.isEmpty()?"APK не выбран":new File(path).getName(),17,GarageUi.TEXT,true));
-        card.addView(GarageUi.caption(this,path.isEmpty()?"Выбери копию APK в Download":(new File(path).isFile()?formatBytes(new File(path).length()):"Файл отсутствует")));
-        card.addView(GarageUi.text(this,WorkshopVault.configured(this)?"●  Ключ сохранён локально":"○  Ключ не настроен",13,WorkshopVault.configured(this)?GarageUi.GREEN:GarageUi.WARN,true));add(card);
-        primary("Открыть APK-мастерскую","apk",this::workshop);button("Ручное редактирование IMG / APK",()->startActivity(new Intent(this,ApkWorkshopActivity.class).putExtra("apk",path)));
-        primary("IMG-редактор · массовая замена и откат","archive",this::imgEditor);
-        title("Копии и восстановление");button("APK-мастерская · откат и установка",this::workshop);button("Экспорт APK и split APK",()->exportGamePrompt(false));button(amlMode()?"Экспорт Android_unprotected и OBB":"Android/data и OBB через Shizuku",this::protectedExportConnect);button("Профили и резервные копии",()->go(3));
-        label("Изменяется только выбранная копия APK. Проверка версии, подписи и резервная копия обязательны.");
+    private void imgHub(){
+        primary("Открыть IMG-редактор","archive",this::imgEditor);
+        label("Массовая замена DFF/TXD в локальном IMG VER2, поиск, история и выборочный или полный откат.");
+        button(amlMode()?"Установить внешний IMG как мод":"Извлечь DFF/TXD из PC IMG",()->{if(amlMode())installMods();else chooseSpecial(false);});
+        button("Профили и резервные копии",()->go(3));
     }
     private void pickAccent(){
         LinearLayout swatches=GarageUi.column(this);swatches.setPadding(dp(16),dp(8),dp(16),dp(8));AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Цвет акцента").setView(swatches).setNegativeButton("Закрыть",null).create();
@@ -442,7 +437,7 @@ public final class MainActivity extends Activity {
             ui.post(()->{if(!alive)return;busy=false;if(rows.isEmpty()){alert("История пуста. Здесь появятся новые автоустановки.");return;}
                 String[] names=rows.stream().map(x->x.title+" · "+x.items.size()+" компонентов").toArray(String[]::new);
                 new AlertDialog.Builder(this).setTitle("История (до 300 последних пакетов)").setItems(names,(d,w)->{InstallHistory.Receipt receipt=rows.get(w);StringBuilder s=new StringBuilder("Компонентов: "+receipt.items.size()+"\n");for(int i=0;i<Math.min(80,receipt.items.size());i++){InstallHistory.Item item=receipt.items.get(i);s.append(item.type).append(" / ").append(item.name).append('\n');}
-                    s.append("\nЗакрой GTA. Откат отключает компоненты этого пакета, не удаляет их. APK восстанавливается отдельно через мастерскую.");
+                    s.append("\nЗакрой GTA. Откат отключает компоненты этого пакета, не удаляет их.");
                     new AlertDialog.Builder(this).setTitle(receipt.title).setMessage(s.toString()).setNegativeButton("Закрыть",null).setNeutralButton("Откат",(q,k)->run("Откат пакета",()->InstallHistory.change(engine(),Environment.getExternalStorageDirectory().toPath(),receipt.items,false))).setPositiveButton("Включить",(q,k)->run("Включение пакета",()->InstallHistory.change(engine(),Environment.getExternalStorageDirectory().toPath(),receipt.items,true))).show();
                 }).setNegativeButton("Закрыть",null).show();
             });

@@ -18,7 +18,7 @@ final class ImgEditor {
    List<String> names=new ArrayList<>();try(RandomAccessFile r=new RandomAccessFile(source,"r")){for(ImgImport.Item x:ImgImport.table(r))if(supported(x.name))names.add(x.name);}
    names.sort(String.CASE_INSENSITIVE_ORDER);return names;
  }
- static void rebuild(File source,File target,Map<String,File> changes,ApkEditor.Progress progress)throws IOException{
+ static void rebuild(File source,File target,Map<String,File> changes,FileOperation.Progress progress)throws IOException{
    if(changes.isEmpty()||changes.size()>100000||source.getCanonicalFile().equals(target.getCanonicalFile()))throw new IOException("Неверный план IMG");
    try(RandomAccessFile in=new RandomAccessFile(source,"r");RandomAccessFile out=new RandomAccessFile(target,"rw")){
      List<ImgImport.Item> entries=ImgImport.table(in);Set<String> all=new HashSet<>();for(ImgImport.Item item:entries)all.add(item.name);
@@ -30,7 +30,7 @@ final class ImgEditor {
      for(ImgImport.Item item:entries){
        byte[] row=new byte[32];in.seek(8+index*32L);in.readFully(row);ByteBuffer b=ByteBuffer.wrap(row).order(ByteOrder.LITTLE_ENDIAN);
        File replacement=changes.get(item.name);long size=replacement==null?item.size:replacement.length(),padded=sectors(size)*2048;
-       if(padded<=0||padded>65535L*2048||offset>ApkEditor.MAX-padded)throw new IOException("IMG превышает допустимый размер");
+       if(padded<=0||padded>65535L*2048||offset>FileOperation.MAX_FILE-padded)throw new IOException("IMG превышает допустимый размер");
        b.putInt(0,(int)(offset/2048));
        if(replacement!=null){b.putShort(4,(short)(padded/2048));b.putShort(6,(short)0);}
        out.seek(8+index*32L);out.write(row);out.seek(offset);

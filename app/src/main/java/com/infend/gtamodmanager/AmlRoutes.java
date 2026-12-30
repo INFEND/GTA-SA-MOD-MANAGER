@@ -49,7 +49,7 @@ final class AmlRoutes {
    if(!ok)throw new IOException("Неподдерживаемый путь AML: "+rel);return n;
  }
  static void validateContent(String rel,Path file)throws IOException{
-   validate(rel);if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)<=0||Files.size(file)>(ModEngine.extension(rel).equals("img")?ApkEditor.MAX:ModEngine.LIMIT))throw new IOException("Недопустимый размер: "+rel);
+   validate(rel);if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)<=0||Files.size(file)>(ModEngine.extension(rel).equals("img")?FileOperation.MAX_FILE:ModEngine.LIMIT))throw new IOException("Недопустимый размер: "+rel);
    String ext=ModEngine.extension(rel);
    if(ext.equals("so"))NativeImport.validate(file);
    if(CleoManager.TYPES.contains(ext)&&rel.startsWith("cleo/")&&Files.size(file)>CleoManager.LIMIT)throw new IOException("Лимит CLEO 16 МБ");

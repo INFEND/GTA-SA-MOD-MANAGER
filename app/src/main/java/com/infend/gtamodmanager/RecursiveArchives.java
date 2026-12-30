@@ -19,7 +19,7 @@ final class RecursiveArchives {
  }
  static File save(Path work,InputStream in,Budget b)throws IOException{
    File f=Files.createTempFile(work,"entry-",".bin").toFile();long count=0;
-   try(OutputStream out=new BufferedOutputStream(new FileOutputStream(f))){byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1){b.add(n);count+=n;if(count>ApkEditor.MAX)throw new IOException("Файл превышает 3900 МиБ");out.write(buffer,0,n);}}
+   try(OutputStream out=new BufferedOutputStream(new FileOutputStream(f))){byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1){b.add(n);count+=n;if(count>FileOperation.MAX_FILE)throw new IOException("Файл превышает 3900 МиБ");out.write(buffer,0,n);}}
    return f;
  }
  static void walk(Path work,InputStream in,String name,String prefix,int depth,Budget b,List<Item> items)throws IOException{

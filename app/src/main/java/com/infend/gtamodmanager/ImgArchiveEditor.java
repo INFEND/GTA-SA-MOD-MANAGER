@@ -30,7 +30,7 @@ final class ImgArchiveEditor {
  }
  static File checked(File file)throws IOException{
    File f=file.getCanonicalFile();
-   if(!f.equals(file.getAbsoluteFile())||!Files.isRegularFile(f.toPath(),LinkOption.NOFOLLOW_LINKS)||!ModEngine.extension(f.getName()).equals("img")||f.length()>ApkEditor.MAX)throw new IOException("Нужен обычный IMG до 3900 МиБ");
+   if(!f.equals(file.getAbsoluteFile())||!Files.isRegularFile(f.toPath(),LinkOption.NOFOLLOW_LINKS)||!ModEngine.extension(f.getName()).equals("img")||f.length()>FileOperation.MAX_FILE)throw new IOException("Нужен обычный IMG до 3900 МиБ");
    for(Path p:f.toPath())if(p.toString().startsWith(HISTORY)||p.toString().startsWith("GMM-")||p.toString().startsWith("GMM_"))throw new IOException("Нельзя изменять служебные копии менеджера");
    return f;
  }
@@ -82,19 +82,19 @@ final class ImgArchiveEditor {
    if(!valid)throw new IOException("Копия не принадлежит этому IMG");
    requireHash(backup.file,backup.hash);try(RandomAccessFile r=new RandomAccessFile(backup.file,"r")){ImgImport.table(r);}
  }
- static List<String> differences(Snapshot s,Backup b,ApkEditor.Progress progress)throws IOException{
+ static List<String> differences(Snapshot s,Backup b,FileOperation.Progress progress)throws IOException{
    requireHash(checked(s.file),s.hash);checkBackup(s,b);
    List<String> result=ImgResourceRecovery.different(s.file,b.file,progress);
    requireHash(s.file,s.hash);requireHash(b.file,b.hash);return result;
  }
  interface Build {void run(File output)throws IOException;}
  interface Guard {void check()throws IOException;}
- static synchronized Backup apply(Plan p,Set<String> selected,Guard guard,ApkEditor.Progress progress)throws IOException{
+ static synchronized Backup apply(Plan p,Set<String> selected,Guard guard,FileOperation.Progress progress)throws IOException{
    Map<String,File> changes=new LinkedHashMap<>();for(String n:selected){File f=p.replacements.get(n);if(f==null)throw new IOException("Неверный выбор: "+n);changes.put(n,f);}
    if(changes.isEmpty())throw new IOException("Нет выбранных ресурсов");
    return transact(p.source,guard,output->{ImgEditor.rebuild(p.source.file,output,changes,progress);verify(p.source.file,null,output,changes,Collections.emptySet(),progress);},progress);
  }
- static synchronized Backup rollback(Snapshot s,Backup b,List<String> selected,Guard guard,ApkEditor.Progress progress)throws IOException{
+ static synchronized Backup rollback(Snapshot s,Backup b,List<String> selected,Guard guard,FileOperation.Progress progress)throws IOException{
    checkBackup(s,b);
    return transact(s,guard,output->{
      if(selected==null){copy(b.file,output);requireHash(output,b.hash);}
@@ -102,7 +102,7 @@ final class ImgArchiveEditor {
      requireHash(b.file,b.hash);
    },progress);
  }
- static Backup transact(Snapshot s,Guard guard,Build build,ApkEditor.Progress progress)throws IOException{
+ static Backup transact(Snapshot s,Guard guard,Build build,FileOperation.Progress progress)throws IOException{
    File source=checked(s.file);guard.check();progress.step("Проверка исходного IMG");requireHash(source,s.hash);
    File dir=history(source,true);File temp=File.createTempFile(".candidate-",".tmp",dir),pending=null;
    try {
@@ -120,9 +120,9 @@ final class ImgArchiveEditor {
    }finally{try{Files.deleteIfExists(temp.toPath());}catch(IOException ignored){}if(pending!=null)try{Files.deleteIfExists(pending.toPath());}catch(IOException ignored){}}
  }
  static void copy(File from,File to)throws IOException{
-   try(InputStream in=new BufferedInputStream(new FileInputStream(from));FileOutputStream out=new FileOutputStream(to)){byte[] b=new byte[131072];int n;long total=0;while((n=in.read(b))!=-1){total+=n;if(total>ApkEditor.MAX)throw new IOException("IMG превышает лимит");out.write(b,0,n);}out.getFD().sync();}
+   try(InputStream in=new BufferedInputStream(new FileInputStream(from));FileOutputStream out=new FileOutputStream(to)){byte[] b=new byte[131072];int n;long total=0;while((n=in.read(b))!=-1){total+=n;if(total>FileOperation.MAX_FILE)throw new IOException("IMG превышает лимит");out.write(b,0,n);}out.getFD().sync();}
  }
- static void verify(File source,File backup,File output,Map<String,File> changes,Set<String> restored,ApkEditor.Progress progress)throws IOException{
+ static void verify(File source,File backup,File output,Map<String,File> changes,Set<String> restored,FileOperation.Progress progress)throws IOException{
    try(RandomAccessFile a=new RandomAccessFile(source,"r");RandomAccessFile b=backup==null?null:new RandomAccessFile(backup,"r");RandomAccessFile z=new RandomAccessFile(output,"r")){
      Map<String,ImgResourceRecovery.Record> before=ImgResourceRecovery.records(a),after=ImgResourceRecovery.records(z),old=b==null?Collections.emptyMap():ImgResourceRecovery.records(b);
      if(!new ArrayList<>(before.keySet()).equals(new ArrayList<>(after.keySet())))throw new IOException("Каталог IMG изменился");

@@ -33,10 +33,9 @@ final class AutoRouter {
    if(base.size()>1)throw new IOException("Несколько ресурсов с именем "+leaf);return null;
  }
  static boolean isImg(String n){return ModEngine.extension(n).equals("img");}
- static boolean requiresApk(String name,boolean direct){return direct||isImg(name);}
- static void withoutLoader(List<RecursiveArchives.Item> items,boolean direct,Result result){for(var x:items){if(docs(x))continue;if(forbidden(x.path)||CleoManager.TYPES.contains(ModEngine.extension(x.leaf()))||ModEngine.extension(x.leaf()).equals("lua"))result.skip(x.path+" · нужен соответствующий загрузчик или ручная установка");else if(requiresApk(x.leaf(),direct))result.apk.add(x);else result.skip(x.path+" · Mod Loader недоступен");}}
+ static void withoutLoader(List<RecursiveArchives.Item> items,Result result){for(var x:items)if(!docs(x))result.skip(x.path+" · каталог игры или загрузчик недоступен");}
  static final class Result{
-   final List<String> lines=new ArrayList<>();final List<RecursiveArchives.Item> apk=new ArrayList<>();
+   final List<String> lines=new ArrayList<>();
    final List<InstallHistory.Item> installed=new ArrayList<>();
    int active,skipped;
    void ok(String s){active++;line("✓ "+s);}
@@ -44,12 +43,12 @@ final class AutoRouter {
    void line(String s){if(lines.size()<3000)lines.add(s);}
    String report(){return "Установлено компонентов: "+active+"\nПропущено/ошибок: "+skipped+"\n\n"+String.join("\n",lines);}
  }
- static void installLoader(ModEngine engine,Path storage,String title,List<RecursiveArchives.Item> items,boolean direct,Result result)throws IOException{
-   installLoader(engine,storage,title,items,direct,result,null);
+ static void installLoader(ModEngine engine,Path storage,String title,List<RecursiveArchives.Item> items,Result result)throws IOException{
+   installLoader(engine,storage,title,items,result,null);
  }
- static void installLoader(ModEngine engine,Path storage,String title,List<RecursiveArchives.Item> items,boolean direct,Result result,ConflictGuard.Resolver resolver)throws IOException{
-   if(engine.aml!=null){installAml(engine,storage,title,items,direct,result,resolver);return;}
-   List<RecursiveArchives.Item> scripts=new ArrayList<>(),apkPending=new ArrayList<>();
+ static void installLoader(ModEngine engine,Path storage,String title,List<RecursiveArchives.Item> items,Result result,ConflictGuard.Resolver resolver)throws IOException{
+   if(engine.aml!=null){installAml(engine,storage,title,items,result,resolver);return;}
+   List<RecursiveArchives.Item> scripts=new ArrayList<>();
    Path stage=Files.createTempDirectory(engine.staging,"auto-");ModEngine.Plan plan=new ModEngine.Plan(stage,ModEngine.cleanName(title));
    Set<String> seen=new HashSet<>();
    try{
@@ -58,8 +57,8 @@ final class AutoRouter {
        if(docs(x)){continue;}
        if(forbidden(x.path)){result.skip(x.path+" · исполняемый или системный файл, только ручная установка");continue;}
        if(CleoManager.TYPES.contains(ext)||ext.equals("lua")){scripts.add(x);continue;}
-       if(requiresApk(name,direct)){apkPending.add(x);continue;}
-       String path=loaderPath(x.path);if(path==null){result.skip(x.path+" · нет поддерживаемого пути Mod Loader; APK не затрагивается");continue;}
+       if(isImg(name)){result.skip(x.path+" · открой отдельный IMG-редактор или извлеки DFF/TXD из IMG");continue;}
+       String path=loaderPath(x.path);if(path==null){result.skip(x.path+" · нет поддерживаемого пути Mod Loader");continue;}
        if(!seen.add(path.toLowerCase(Locale.ROOT))){result.skip(x.path+" · конфликт внутри пакета: "+path);continue;}
        try{if(x.file.length()==0)throw new IOException("пустой файл");ModBackup.validateFile(path);
          if(ImgEditor.supported(name))ImgEditor.validate(x.file,name);
@@ -72,7 +71,6 @@ final class AutoRouter {
        if(outcome.changed){result.installed.add(new InstallHistory.Item("mod",outcome.id));result.ok("Mod Loader / "+outcome.id+" ("+plan.files.size()+" файлов, включён)");}
        result.line("• "+outcome.note);
      }
-     result.apk.addAll(apkPending);
      for(RecursiveArchives.Item x:scripts){String name=x.leaf(),ext=ModEngine.extension(name);
        if(CleoManager.TYPES.contains(ext)){
          try{CleoManager c=new CleoManager(engine.root);Path copy=CleoManager.existing(c.saved,name);
@@ -87,9 +85,9 @@ final class AutoRouter {
      }
    }finally{ModEngine.deleteTree(stage);}
  }
- static void installAml(ModEngine e,Path storage,String title,List<RecursiveArchives.Item> items,boolean direct,Result result,ConflictGuard.Resolver resolver)throws IOException{
+ static void installAml(ModEngine e,Path storage,String title,List<RecursiveArchives.Item> items,Result result,ConflictGuard.Resolver resolver)throws IOException{
    Path stage=Files.createTempDirectory(e.staging,"aml-auto-");ModEngine.Plan p=new ModEngine.Plan(stage,ModEngine.cleanName(title));
-   List<RecursiveArchives.Item> apkPending=new ArrayList<>(),lua=new ArrayList<>(),flatModels=new ArrayList<>();Set<String> seen=new HashSet<>();
+   List<RecursiveArchives.Item> lua=new ArrayList<>(),flatModels=new ArrayList<>();Set<String> seen=new HashSet<>();
    try{
      for(RecursiveArchives.Item x:items){
        String leaf=x.leaf(),ext=ModEngine.extension(leaf);
@@ -98,26 +96,24 @@ final class AutoRouter {
        if(AmlRoutes.rejected(leaf)){result.skip(x.path+" · системный/неподдерживаемый файл");continue;}
        try{
          String rel=AmlRoutes.route(x.path);
-         if(rel!=null&&(!direct||rel.startsWith("cleo/")||rel.startsWith("configs/")||ext.equals("so"))){
+         if(rel!=null){
            addAml(p,seen,rel,x.file.toPath());result.line("→ "+rel);continue;
          }
-         if(!direct&&ImgEditor.supported(leaf)){flatModels.add(x);continue;}
-         if(!direct&&isImg(leaf)){
+         if(ImgEditor.supported(leaf)){flatModels.add(x);continue;}
+         if(isImg(leaf)){
            String img="files/models/"+leaf;
            if(Files.isRegularFile(AmlRoutes.destination(e.aml.g,img),LinkOption.NOFOLLOW_LINKS)){addAml(p,seen,img,x.file.toPath());result.line("→ "+img);continue;}
          }
-         if(!forbidden(x.path)&&(isImg(leaf)||ImgEditor.supported(leaf)||direct&&ModEngine.SAFE.contains(ext))){apkPending.add(x);continue;}
          result.skip(x.path+" · нет подтверждённого пути для GTA 2.10 AML");
        }catch(Exception ex){result.skip(x.path+" · "+ex.getMessage());}
      }
      // Patch existing external IMG only when a resource has a unique exact target.
-     if(!flatModels.isEmpty())routeExternalImg(e,p,seen,flatModels,apkPending,result);
+     if(!flatModels.isEmpty())routeExternalImg(e,p,seen,flatModels,result);
      if(!p.files.isEmpty()){
        AutoVersions.Outcome o=new AutoVersions(e).install(title,p,resolver);
        if(o.changed){result.installed.add(new InstallHistory.Item("mod",o.id));result.ok("AML / "+o.id+" ("+p.files.size()+" файлов, включён)");}
        result.line("• "+o.note);
      }
-     result.apk.addAll(apkPending);
      for(RecursiveArchives.Item x:lua)try{
        LuaManager l=new LuaManager(storage,e.root);String n=x.leaf();Path copy=CleoManager.existing(l.saved,n);
        if(copy!=null&&Arrays.equals(CleoManager.digest(copy),CleoManager.digest(x.file.toPath()))){int st=l.state(n);if(st==1){result.line("• Lua уже установлен: "+n);continue;}if(st==0)l.enable(n);else throw new IOException("Изменён извне");}
@@ -132,7 +128,7 @@ final class AutoRouter {
    Path dst=plan.dir.resolve(rel);Files.createDirectories(dst.getParent());
    try{Files.copy(src,dst);plan.files.add(rel);}catch(IOException ex){seen.remove(key);Files.deleteIfExists(dst);throw ex;}
  }
- static void routeExternalImg(ModEngine e,ModEngine.Plan p,Set<String> seen,List<RecursiveArchives.Item> models,List<RecursiveArchives.Item> fallback,Result result)throws IOException{
+ static void routeExternalImg(ModEngine e,ModEngine.Plan p,Set<String> seen,List<RecursiveArchives.Item> models,Result result)throws IOException{
    Path root=e.aml.g.files.resolve("models");Map<String,Map<String,File>> changes=new LinkedHashMap<>();Map<String,Path> imgs=new LinkedHashMap<>();Map<String,List<String>> targets=new HashMap<>();
    if(GamePaths.directory(root))try(var walk=Files.walk(root)){for(Path file:(Iterable<Path>)walk::iterator){
      if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||ImgArchiveEditor.historyPath(root.relativize(file))||!isImg(file.toString())||imgs.size()>=64)continue;
@@ -142,7 +138,7 @@ final class AutoRouter {
    }}
    for(var x:models)try{
      String name=match(x.path,targets.getOrDefault(x.leaf().toLowerCase(Locale.ROOT),List.of()));
-     if(name==null){fallback.add(x);continue;}int slash=name.lastIndexOf('/');String img=name.substring(0,slash),inner=name.substring(slash+1);ImgEditor.validate(x.file,inner);
+     if(name==null){result.skip(x.path+" · нет совпадения в доступных внешних IMG; укажи фактический путь загрузчика");continue;}int slash=name.lastIndexOf('/');String img=name.substring(0,slash),inner=name.substring(slash+1);ImgEditor.validate(x.file,inner);
      if(changes.computeIfAbsent(img,k->new LinkedHashMap<>()).putIfAbsent(inner,x.file)!=null)throw new IOException("Повтор модели");
    }catch(IOException ex){result.skip(x.path+" · "+ex.getMessage());}
    for(var group:changes.entrySet()){

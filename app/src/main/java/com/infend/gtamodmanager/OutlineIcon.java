@@ -22,7 +22,6 @@ final class OutlineIcon extends Drawable {
     case "chevron":path(c,9,5,16,12,9,19);break;
     case "back":path(c,15,5,8,12,15,19);break;
     case "folder":path(c,3,7,3,5,10,5,13,8,21,8,21,20,3,20,3,7);break;
-    case "apk":c.drawRoundRect(4,4,20,20,3,3,p);path(c,8,9,12,6,16,9,16,15,12,18,8,15,8,9,12,12,16,9);path(c,12,12,12,18);break;
     case "plus":path(c,12,4,12,20);path(c,4,12,20,12);break;
     case "check":path(c,4,12,10,18,20,6);break;
     case "warning":c.drawCircle(12,12,9,p);path(c,12,6,12,13);c.drawCircle(12,17,.6f,p);break;

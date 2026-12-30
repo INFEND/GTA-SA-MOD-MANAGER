@@ -124,7 +124,7 @@ final class ModDiscovery {
    for(int i=0;i<10000;i++){String name=i==0?leaf:stem+" ("+i+")"+suffix;if(!names.contains(name.toLowerCase(Locale.ROOT)))return parent.resolve(name);}
    throw new IOException("Нет свободного имени");
  }
- static Result scan(Path download,Path work,ApkEditor.Progress progress)throws IOException{
+ static Result scan(Path download,Path work,FileOperation.Progress progress)throws IOException{
    Path root=download.toRealPath();if(!Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS))throw new IOException("Download недоступен");
    Path target=ModEngine.directory(root.resolve(FOLDER));if(!target.toRealPath().equals(target))throw new IOException("Небезопасная папка GTASAMODS");
    Result report=new Result();

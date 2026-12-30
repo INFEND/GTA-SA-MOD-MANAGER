@@ -35,7 +35,7 @@ final class ModBackup {
            String rel=folder.relativize(p).toString().replace('\\','/');if(e.aml!=null)AmlRoutes.validateContent(rel,p);else validateBackupFile(rel,p);
            String path=(inactive?"disabled/":"active/")+n+"/"+rel;
            if(!seen.add(path.toLowerCase(Locale.ROOT))||++count>COUNT)throw new IOException("Повтор или лимит файлов");
-           z.putNextEntry(new ZipEntry(path));long size=0;try(InputStream in=Files.newInputStream(p)){byte[] b=new byte[65536];int k;while((k=in.read(b))!=-1){size+=k;total+=k;if(size>(e.aml!=null&&ModEngine.extension(rel).equals("img")?ApkEditor.MAX:ModEngine.LIMIT)||total>TOTAL)throw new IOException("Лимит копии 4 ГиБ / 1 ГиБ на файл");z.write(b,0,k);}}z.closeEntry();hasFiles=true;
+           z.putNextEntry(new ZipEntry(path));long size=0;try(InputStream in=Files.newInputStream(p)){byte[] b=new byte[65536];int k;while((k=in.read(b))!=-1){size+=k;total+=k;if(size>(e.aml!=null&&ModEngine.extension(rel).equals("img")?FileOperation.MAX_FILE:ModEngine.LIMIT)||total>TOTAL)throw new IOException("Лимит копии 4 ГиБ / 1 ГиБ на файл");z.write(b,0,k);}}z.closeEntry();hasFiles=true;
          }
        }
        if(hasFiles)groups++;
@@ -56,7 +56,7 @@ final class ModBackup {
          id(parts[1]);if(e.aml!=null)AmlRoutes.validate(parts[2]);else if(!nativeFile(parts[2]))validateFile(parts[2]);String key=parts[0]+"/"+parts[1].toLowerCase(Locale.ROOT);Path dir=groups.get(key);
          if(dir==null){if(groups.size()>=1000)throw new IOException("Лимит 1000 модов");String name=ModEngine.cleanName(parts[1].substring(ModEngine.PREFIX.length()));dir=Files.createDirectory(stage.resolve(ModEngine.PREFIX+name+"_restore_"+UUID.randomUUID().toString().substring(0,8)));groups.put(key,dir);}
          Path target=dir.resolve(parts[2]).normalize();if(!target.startsWith(dir))throw new IOException("Выход из каталога");Files.createDirectories(target.getParent());
-         long bytes=0;try(OutputStream o=Files.newOutputStream(target,StandardOpenOption.CREATE_NEW)){byte[] b=new byte[65536];int k;while((k=z.read(b))!=-1){bytes+=k;total+=k;if(bytes>(e.aml!=null&&ModEngine.extension(parts[2]).equals("img")?ApkEditor.MAX:ModEngine.LIMIT)||total>TOTAL)throw new IOException("Лимит распаковки");o.write(b,0,k);}}if(e.aml!=null)AmlRoutes.validateContent(parts[2],target);else validateBackupFile(parts[2],target);z.closeEntry();
+         long bytes=0;try(OutputStream o=Files.newOutputStream(target,StandardOpenOption.CREATE_NEW)){byte[] b=new byte[65536];int k;while((k=z.read(b))!=-1){bytes+=k;total+=k;if(bytes>(e.aml!=null&&ModEngine.extension(parts[2]).equals("img")?FileOperation.MAX_FILE:ModEngine.LIMIT)||total>TOTAL)throw new IOException("Лимит распаковки");o.write(b,0,k);}}if(e.aml!=null)AmlRoutes.validateContent(parts[2],target);else validateBackupFile(parts[2],target);z.closeEntry();
        }
      }
      if(groups.isEmpty())throw new IOException("Пустая копия");
