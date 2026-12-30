@@ -50,7 +50,7 @@ public final class AutoInstallActivity extends Activity {
    File f=remembered();label("APK: "+(f==null?"не выбран":f.getName()+(f.isFile()?"":" · отсутствует"))+"\nКлюч: "+(WorkshopVault.configured(this)?"сохранён локально":"не настроен"),14);
    button("Выбрать / изменить APK",this::chooseApk);button("Настроить ключ подписи один раз",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),KEY));
    if(WorkshopVault.configured(this))button("Удалить сохранённый ключ",()->job("Удаление ключа",()->{WorkshopVault.clear(this);return ()->render();}));
-   button("＋ Выбрать несколько модов и установить",this::pick);button("Выбрать в системном проводнике",this::systemPick);
+   button("＋ Выбрать несколько модов и установить",this::pick);button("Автопоиск модов в Download",this::discover);button("Выбрать в системном проводнике",this::systemPick);
    CheckBox shizuku=new CheckBox(this);shizuku.setText("Устанавливать GTA через Shizuku (с разрешением)");shizuku.setChecked(prefs().getBoolean("shizuku-install",false));body.addView(shizuku);
    shizuku.setOnCheckedChangeListener((v,checked)->prefs().edit().putBoolean("shizuku-install",checked).apply());
    if(f!=null){button("Установить подготовленный APK",this::installApk);button("Установить системным способом",this::installSystem);button("Восстановить отдельные ресурсы APK",this::recoveryMenu);button("Восстановить файлы внутри IMG",this::imgRecoveryMenu);}
@@ -77,7 +77,22 @@ public final class AutoInstallActivity extends Activity {
    }catch(Exception e){alert(e.getMessage());}
  }
  void remember(File raw){job("Проверка APK",()->{File f=checked(raw);metadata(f);ApkEditor.requireCert(ApkEditor.verifiedCert(f),cert());prefs().edit().putString("apk",f.getAbsolutePath()).apply();return ()->render();});}
- void pick(){try{new ArchivePicker(this,this::process).show();}catch(IOException e){alert(e.getMessage());}}
+ void pick(){
+   if(!prefs().getBoolean("download-scan-initialized",false)){discover();return;}
+   openPicker(false);
+ }
+ void openPicker(boolean library){try{new ArchivePicker(this,this::process,library).show();}catch(IOException e){alert(e.getMessage());}}
+ void discover(){
+   job("Автопоиск модов",()->{
+     File root=getExternalFilesDir(null);if(root==null)throw new IOException("Хранилище недоступно");
+     File downloads=downloadRoot();Files.createDirectories(downloads.toPath());
+     try(BatchWorkspace workspace=BatchWorkspace.open(root.toPath())){
+       ModDiscovery.Result result=ModDiscovery.scan(downloads.toPath(),workspace.work,this::step);
+       prefs().edit().putBoolean("download-scan-initialized",true).apply();
+       return ()->{last=result.report();render();openPicker(true);};
+     }
+   });
+ }
  void systemPick(){startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),PICK);}
  @Override protected void onActivityResult(int request,int result,Intent data){
    super.onActivityResult(request,result,data);if(result!=RESULT_OK||data==null)return;
