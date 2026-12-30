@@ -29,6 +29,18 @@ jobs:
           if [ ! -x "$SM" ]; then SM="$(command -v sdkmanager)"; fi
           (yes || true) | "$SM" --licenses >/dev/null
           "$SM" 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Generate disposable APK signing fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          FIX="$RUNNER_TEMP/gmm-apk-test"
+          mkdir -p "$FIX/assets"
+          printf 'original asset' > "$FIX/assets/sample.dat"
+          printf '%s\n' '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.infend.gmmfixture"><uses-sdk android:minSdkVersion="21" android:targetSdkVersion="35"/><application android:label="Fixture"/></manifest>' > "$FIX/AndroidManifest.xml"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" link -o "$FIX/fixture.apk" --manifest "$FIX/AndroidManifest.xml" -I "$ANDROID_HOME/platforms/android-35/android.jar" -A "$FIX/assets"
+          keytool -genkeypair -alias fixture -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Disposable CI fixture" -storetype PKCS12 -keystore "$FIX/fixture.p12" -storepass testpass -keypass testpass -noprompt
+          echo "GMM_TEST_APK=$FIX/fixture.apk" >> "$GITHUB_ENV"
+          echo "GMM_TEST_KEY=$FIX/fixture.p12" >> "$GITHUB_ENV"
       - run: bash tests/run.sh
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - run: sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/SHA256SUMS.txt

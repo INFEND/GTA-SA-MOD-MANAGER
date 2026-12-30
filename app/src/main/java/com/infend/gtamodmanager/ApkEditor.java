@@ -56,6 +56,36 @@ final class ApkEditor {
    try(ZipFile z=ZipFile.builder().setFile(apk).get()){Enumeration<ZipArchiveEntry> it=z.getEntries();int count=0;while(it.hasMoreElements()){ZipArchiveEntry e=it.nextElement();if(++count>MAX_ENTRIES)throw new IOException("Слишком много записей APK");if(!e.isDirectory()&&allowed(e.getName()))result.add(e.getName());}}
    result.sort(String.CASE_INSENSITIVE_ORDER);return result;
  }
+ static void extract(File apk,String entry,File target)throws IOException{
+   if(!allowed(entry))throw new IOException("Недопустимый ресурс");
+   try(ZipFile z=ZipFile.builder().setFile(apk).get()){
+     ZipArchiveEntry item=z.getEntry(entry);
+     if(item==null||item.isDirectory()||item.getSize()<0||item.getSize()>MAX)throw new IOException("Ресурс отсутствует или слишком большой");
+     try(InputStream in=z.getInputStream(item);OutputStream out=new FileOutputStream(target)){ArchiveSupport.copy(in,out,MAX);}
+     if(target.length()!=item.getSize())throw new IOException("Размер ресурса не совпадает");
+   }
+ }
+ static void verifyContent(File source,File candidate,Map<String,File> replacement,Progress progress)throws Exception{
+   try(ZipFile original=ZipFile.builder().setFile(source).get();ZipFile output=ZipFile.builder().setFile(candidate).get()){
+     Set<String> expected=new HashSet<>(),actual=new HashSet<>();
+     Enumeration<ZipArchiveEntry> before=original.getEntries();int count=0;
+     while(before.hasMoreElements()){
+       ZipArchiveEntry e=before.nextElement();String name=e.getName();if(signingEntry(name))continue;
+       if(!expected.add(name))throw new IOException("Повтор исходного пути");
+       ZipArchiveEntry next=output.getEntry(name);if(next==null||next.isDirectory()!=e.isDirectory()||next.getMethod()!=e.getMethod())throw new IOException("Потеря или изменение структуры: "+name);
+       File change=replacement.get(name);
+       if(change==null){if(e.getSize()!=next.getSize()||e.getCrc()!=next.getCrc())throw new IOException("Нетронутый ресурс изменился: "+name);}
+       else{
+         if(change.length()!=next.getSize())throw new IOException("Размер замены не совпадает: "+name);
+         MessageDigest md=MessageDigest.getInstance("SHA-256");try(InputStream in=output.getInputStream(next)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)md.update(b,0,n);}
+         if(!MessageDigest.isEqual(md.digest(),hash(change)))throw new IOException("Содержимое замены не совпадает: "+name);
+       }
+       if(++count%128==0)progress.step("Проверка содержимого · "+count);
+     }
+     Enumeration<ZipArchiveEntry> after=output.getEntries();while(after.hasMoreElements()){String n=after.nextElement().getName();if(!signingEntry(n)&&!actual.add(n))throw new IOException("Повтор пути результата");}
+     if(!actual.equals(expected))throw new IOException("Набор ресурсов APK изменился");
+   }
+ }
  static void rewrite(File source,File unsigned,Map<String,File> replacement,Progress progress)throws IOException{
    if(replacement.isEmpty()||replacement.size()>100)throw new IOException("Выбери 1–100 ресурсов");
    Set<String> found=new HashSet<>(),seen=new HashSet<>();
