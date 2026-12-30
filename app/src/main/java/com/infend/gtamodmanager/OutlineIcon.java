@@ -19,6 +19,14 @@ final class OutlineIcon extends Drawable {
  void path(Canvas c,float... xy){Path q=new Path();q.moveTo(xy[0],xy[1]);for(int i=2;i<xy.length;i+=2)q.lineTo(xy[i],xy[i+1]);c.drawPath(q,p);}
  @Override public void draw(Canvas c){int save=c.save();Rect b=getBounds();c.translate(b.left,b.top);c.scale(b.width()/24f,b.height()/24f);
    switch(type){
+    case "chevron":path(c,9,5,16,12,9,19);break;
+    case "back":path(c,15,5,8,12,15,19);break;
+    case "folder":path(c,3,7,3,5,10,5,13,8,21,8,21,20,3,20,3,7);break;
+    case "apk":c.drawRoundRect(4,4,20,20,3,3,p);path(c,8,9,12,6,16,9,16,15,12,18,8,15,8,9,12,12,16,9);path(c,12,12,12,18);break;
+    case "plus":path(c,12,4,12,20);path(c,4,12,20,12);break;
+    case "check":path(c,4,12,10,18,20,6);break;
+    case "warning":c.drawCircle(12,12,9,p);path(c,12,6,12,13);c.drawCircle(12,17,.6f,p);break;
+    case "more":c.drawCircle(5,12,1,p);c.drawCircle(12,12,1,p);c.drawCircle(19,12,1,p);break;
     case "home":path(c,3,11,12,3,21,11,19,11,19,21,14,21,14,15,10,15,10,21,5,21,5,11);break;
     case "layers":path(c,3,8,12,3,21,8,12,13,3,8);path(c,3,12,12,17,21,12);path(c,3,16,12,21,21,16);break;
     case "download":path(c,12,3,12,15);path(c,7,10,12,15,17,10);path(c,4,16,4,21,20,21,20,16);break;
@@ -38,3 +46,4 @@ final class OutlineIcon extends Drawable {
  }
  @Override public void setAlpha(int a){p.setAlpha(a);invalidateSelf();}@Override public void setColorFilter(ColorFilter f){p.setColorFilter(f);invalidateSelf();}@Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
 }
+

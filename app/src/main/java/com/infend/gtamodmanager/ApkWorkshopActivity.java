@@ -21,26 +21,24 @@ public final class ApkWorkshopActivity extends Activity {
  final Map<String,Map<String,Uri>> imgChanges=new LinkedHashMap<>();String pendingImg,pendingImgFile;
  File source;Uri keyUri;String pendingEntry;List<String> entries=new ArrayList<>();
  LinearLayout body;boolean busy,alive=true,installPending;int accent;ProgressDialog progress;
- @Override public void onCreate(Bundle state){super.onCreate(state);accent=Color.parseColor("#72E0A0");render();String saved=getIntent().getStringExtra("apk");if(saved!=null&&!saved.isEmpty()&&Environment.isExternalStorageManager())openApk(saved);}
+ @Override public void onCreate(Bundle state){GarageUi.applyTheme(this);super.onCreate(state);accent=GarageUi.accent(this);render();String saved=getIntent().getStringExtra("apk");if(saved!=null&&!saved.isEmpty()&&Environment.isExternalStorageManager())openApk(saved);}
  @Override public void onResume(){super.onResume();if(installPending&&getPackageManager().canRequestPackageInstalls()){installPending=false;install();}}
  @Override public void onDestroy(){alive=false;worker.shutdown();super.onDestroy();}
  @Override public void onBackPressed(){if(busy){new AlertDialog.Builder(this).setMessage("Идёт обработка APK. Не закрывай приложение до завершения операции.").setPositiveButton("OK",null).show();}else super.onBackPressed();}
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  void alert(String text){if(alive)new AlertDialog.Builder(this).setTitle("APK-мастерская").setMessage(text).setPositiveButton("OK",null).show();}
- void label(String text,int size){TextView v=new TextView(this);v.setText(text);v.setTextColor(size>16?accent:0xffc0c0c0);v.setTextSize(size);v.setPadding(dp(8),dp(7),dp(8),dp(7));body.addView(v);}
- void button(String text,Runnable r){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextColor(accent);b.setCompoundDrawablesRelative(new OutlineIcon(OutlineIcon.type(text),accent,dp(20)),null,null,null);b.setOnClickListener(v->{if(!busy)r.run();});body.addView(b);}
+ void label(String text,int size){GarageUi.append(body,size>16?GarageUi.heading(this,text):GarageUi.caption(this,text),8);}
+ void button(String text,Runnable r){GarageUi.append(body,GarageUi.action(this,text,OutlineIcon.type(text),accent,false,()->{if(!busy)r.run();}),8);}
  void render(){
-   ScrollView s=new ScrollView(this);s.setBackgroundColor(Color.BLACK);body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(14),dp(12),dp(14));s.addView(body);setContentView(s);
-   s.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets x=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(x.left,x.top,x.right,x.bottom);return i;});s.requestApplyInsets();
-   label("APK-МАСТЕРСКАЯ",23);label("GTA SA · замена ресурсов с оригинальной подписью",14);
+   accent=GarageUi.accent(this);LinearLayout root=GarageUi.shell(this);root.addView(GarageUi.toolbar(this,"Редактор APK / IMG","Ручная мастерская",accent,()->{if(!busy)finish();},"back",null,"",""));body=GarageUi.scrollBody(this,root);
    if(!Environment.isExternalStorageManager()){button("Разрешить доступ к файлам",()->startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName()))));return;}
-   button("Выбрать APK из Download",this::selectApk);label(source==null?"APK не выбран":source.getName()+"\n"+size(source.length())+" · "+entries.size()+" доступных ресурсов",13);
+   GarageUi.append(body,GarageUi.action(this,"Выбрать APK из Download","apk",accent,true,()->{if(!busy)selectApk();}),9);LinearLayout card=GarageUi.card(this);card.addView(GarageUi.text(this,source==null?"APK не выбран":source.getName(),17,GarageUi.TEXT,true));if(source!=null)card.addView(GarageUi.caption(this,size(source.length())+" · "+entries.size()+" доступных ресурсов"));GarageUi.append(body,card,8);
    if(source==null)return;
-   button("Добавить замену IMG / ресурса",this::chooseEntry);button("Заменить DFF/TXD внутри IMG",this::chooseImg);button("Сертификат установленной GTA",this::showCert);
+   label("Редактирование ресурсов",18);button("Добавить замену IMG / ресурса",this::chooseEntry);button("Заменить DFF/TXD внутри IMG",this::chooseImg);button("Сертификат установленной GTA",this::showCert);
    for(var x:replacements.entrySet())label(x.getKey()+" · выбрана замена",13);
    for(var x:imgChanges.entrySet())for(String n:x.getValue().keySet())label(x.getKey()+" → "+n+" · замена",13);
    if(!replacements.isEmpty()||!imgChanges.isEmpty())button("Очистить очередь",()->{replacements.clear();imgChanges.clear();render();});
-   button("Выбрать свой ключ подписи",()->pick(KEY));
+   label("Подпись и восстановление",18);button("Выбрать свой ключ подписи",()->pick(KEY));
    label(keyUri==null?"Ключ не выбран. Требуется оригинальный закрытый ключ GTA.":"Хранилище ключа выбрано. Пароли не сохраняются.",13);
    button("Подписать и перезаписать APK",this::credentials);
    button("Установить текущий APK",this::install);
@@ -170,3 +168,4 @@ public final class ApkWorkshopActivity extends Activity {
    catch(Throwable e){runOnUiThread(()->{if(!alive)return;progress.dismiss();progress=null;busy=false;alert("Ошибка: "+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()));});}});
  }
 }
+

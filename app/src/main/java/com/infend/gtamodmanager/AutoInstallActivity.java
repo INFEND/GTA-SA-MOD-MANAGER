@@ -23,16 +23,16 @@ public final class AutoInstallActivity extends Activity {
  volatile CompletableFuture<ConflictGuard.Choice> pendingConflict;
  volatile BatchControl queue;
  static final int INSTALL_PERMISSION=403;
- boolean busy,alive=true,direct,installPending,chooseOnStart;LinearLayout body;ProgressDialog progress;String last="";int accent=0xff72e0a0;
+ boolean busy,alive=true,direct,installPending,chooseOnStart;LinearLayout body;String last="";int accent=0xff72e0a0;String operationTitle="",operationStage="",operationBytes="";int archiveDone,archiveTotal;boolean operationCollapsed,controlsLocked,operationPaused;TextView stageText,byteText,queueText,pauseBtn,stopBtn;ProgressBar operationBar;
  final rikka.shizuku.Shizuku.OnRequestPermissionResultListener installPermission=(code,result)->{if(code==INSTALL_PERMISSION)runOnUiThread(()->{if(!alive)return;if(result==PackageManager.PERMISSION_GRANTED)installPrivileged();else alert("Разрешение Shizuku не предоставлено. Можно использовать системную установку.");});};
- @Override public void onCreate(Bundle saved){super.onCreate(saved);rikka.shizuku.Shizuku.addRequestPermissionResultListener(installPermission);direct=getIntent().getBooleanExtra("direct",false);render();
+ @Override public void onCreate(Bundle saved){GarageUi.applyTheme(this);super.onCreate(saved);rikka.shizuku.Shizuku.addRequestPermissionResultListener(installPermission);direct=getIntent().getBooleanExtra("direct",false);render();
    if(saved==null&&Environment.isExternalStorageManager()){
      String archive=getIntent().getStringExtra("download");
      if(archive!=null){try{
        File base=new File(getFilesDir(),"mod-downloads").getCanonicalFile(),file=new File(archive).getCanonicalFile();
        if(!file.toPath().startsWith(base.toPath())||!file.isFile()||!RecursiveArchives.FORMATS.contains(ModEngine.extension(file.getName())))throw new IOException("Архив недоступен");
        process(List.of(Uri.fromFile(file)));
-     }catch(Exception e){alert(e.getMessage());}}else if(getIntent().getBooleanExtra("pick",false))pick();
+     }catch(Exception e){alert(e.getMessage());}}else if(getIntent().getBooleanExtra("scan",false))discover();else if(getIntent().getBooleanExtra("pick",false))pick();
    }
  }
  @Override public void onResume(){super.onResume();if(!busy&&body!=null)render();if(installPending&&getPackageManager().canRequestPackageInstalls()){installPending=false;installSystem();}}
@@ -40,23 +40,64 @@ public final class AutoInstallActivity extends Activity {
  @Override public void onBackPressed(){if(!busy)super.onBackPressed();}
  android.content.SharedPreferences prefs(){return getSharedPreferences(PREF,MODE_PRIVATE);}
  File remembered(){String path=prefs().getString("apk","");return path.isEmpty()?null:new File(path);}
- void label(String s,int size){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(size>17?accent:0xffcccccc);v.setPadding(10,12,10,12);body.addView(v);}
- void button(String name,Runnable r){Button b=new Button(this);b.setText(name);b.setAllCaps(false);b.setTextColor(accent);b.setOnClickListener(v->{if(!busy)r.run();});body.addView(b);}
+ void label(String s,int size){GarageUi.append(body,size>17?GarageUi.heading(this,s):GarageUi.caption(this,s),7);}
+ void button(String name,Runnable r){TextView v=GarageUi.action(this,name,OutlineIcon.type(name),accent,false,()->{if(!busy)r.run();});v.setEnabled(!busy);v.setAlpha(busy?.65f:1f);GarageUi.append(body,v,7);}
+ void primary(String name,String icon,Runnable r){TextView v=GarageUi.action(this,name,icon,accent,true,()->{if(!busy)r.run();});v.setEnabled(!busy);v.setAlpha(busy?.65f:1f);GarageUi.append(body,v,9);}
  void render(){
-   ScrollView scroll=new ScrollView(this);scroll.setBackgroundColor(Color.BLACK);body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(16,16,16,16);scroll.addView(body);setContentView(scroll);
-   scroll.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets x=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(x.left,x.top,x.right,x.bottom);return i;});scroll.requestApplyInsets();
-   label(direct?"APK-МАСТЕРСКАЯ":"АВТОУСТАНОВКА",23);
-   if(!Environment.isExternalStorageManager()){button("Разрешить доступ к файлам",()->startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName()))));return;}
-   File f=remembered();label("APK: "+(f==null?"не выбран":f.getName()+(f.isFile()?"":" · отсутствует"))+"\nКлюч: "+(WorkshopVault.configured(this)?"сохранён локально":"не настроен"),14);
-   button("Выбрать / изменить APK",this::chooseApk);button("Настроить ключ подписи один раз",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),KEY));
-   if(WorkshopVault.configured(this))button("Удалить сохранённый ключ",()->job("Удаление ключа",()->{WorkshopVault.clear(this);return ()->render();}));
-   button("＋ Выбрать несколько модов и установить",this::pick);button("Автопоиск модов в Download",this::discover);button("Выбрать в системном проводнике",this::systemPick);
-   CheckBox shizuku=new CheckBox(this);shizuku.setText("Устанавливать GTA через Shizuku (с разрешением)");shizuku.setChecked(prefs().getBoolean("shizuku-install",false));body.addView(shizuku);
+   accent=GarageUi.accent(this);LinearLayout root=GarageUi.shell(this);root.addView(GarageUi.toolbar(this,direct?"APK-мастерская":"Автоустановка","INFEND · "+BuildConfig.VERSION_NAME,accent,()->{if(!busy)finish();},"back",null,"",""));
+   if(busy)root.addView(operationPanel());
+   body=GarageUi.scrollBody(this,root);
+   if(!Environment.isExternalStorageManager()){primary("Разрешить доступ к файлам","shield",()->startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName()))));return;}
+   File f=remembered();
+   if(!direct){primary("Выбрать моды и установить","plus",this::pick);button("Автопоиск модов в Download",this::discover);button("Выбрать в системном проводнике",this::systemPick);}
+   LinearLayout info=GarageUi.card(this);info.addView(GarageUi.text(this,f==null?"APK не выбран":f.getName(),17,GarageUi.TEXT,true));
+   if(f!=null)info.addView(GarageUi.caption(this,f.isFile()?String.format(Locale.ROOT,"%.2f ГиБ",f.length()/1073741824.0):"Файл отсутствует"));
+   boolean key=WorkshopVault.configured(this);info.addView(GarageUi.text(this,key?"●  Ключ сохранён локально":"○  Ключ не настроен",13,key?GarageUi.GREEN:GarageUi.WARN,true));GarageUi.append(body,info,9);
+   if(direct)primary("Выбрать / изменить APK","apk",this::chooseApk);else button("Выбрать / изменить APK",this::chooseApk);
+   button("Настроить ключ подписи один раз",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),KEY));
+   if(key)button("Удалить сохранённый ключ",()->job("Удаление ключа",()->{WorkshopVault.clear(this);return ()->render();}));
+   if(direct){primary("Выбрать несколько модов и установить","plus",this::pick);button("Автопоиск модов в Download",this::discover);button("Выбрать в системном проводнике",this::systemPick);}
+   label("Установка и восстановление",19);
+   CheckBox shizuku=new CheckBox(this);shizuku.setText("Устанавливать GTA через Shizuku (с разрешением)");shizuku.setChecked(prefs().getBoolean("shizuku-install",false));GarageUi.checkTint(shizuku,accent);shizuku.setEnabled(!busy);GarageUi.append(body,shizuku,8);
    shizuku.setOnCheckedChangeListener((v,checked)->prefs().edit().putBoolean("shizuku-install",checked).apply());
    if(f!=null){button("Установить подготовленный APK",this::installApk);button("Установить системным способом",this::installSystem);button("Восстановить отдельные ресурсы APK",this::recoveryMenu);button("Восстановить файлы внутри IMG",this::imgRecoveryMenu);}
    button("Ручная мастерская / откат",()->startActivity(new Intent(this,ApkWorkshopActivity.class).putExtra("apk",prefs().getString("apk",""))));
-   label("Выбирай только доверенные архивы. Перед импортом полностью закрой GTA. Поддерживаются вложенные ZIP/RAR/7Z до 8 уровней. Моды включаются автоматически. Без IMG автоустановка не открывает APK и не требует ключ. В мастерской при прямой замене ресурсов подпись и резервная копия обязательны. Android может запросить подтверждение установки.",13);
-   if(!last.isEmpty()){label(last,14);button("Копировать отчёт",()->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("GMM",last)));}
+   label("Выбирай только доверенные архивы. Перед импортом закрой GTA. ZIP/RAR/7Z до 8 уровней; без IMG ключ APK не требуется. В APK-мастерской подпись и резервная копия обязательны.",13);
+   if(!last.isEmpty()){label("Последний отчёт",19);LinearLayout report=GarageUi.card(this);report.addView(GarageUi.text(this,last,13,GarageUi.TEXT,false));GarageUi.append(body,report,8);button("Копировать отчёт",()->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("GMM",last)));}
+ }
+ LinearLayout operationPanel(){
+   LinearLayout wrapper=GarageUi.column(this);wrapper.setPadding(GarageUi.dp(this,16),0,GarageUi.dp(this,16),GarageUi.dp(this,8));
+   LinearLayout card=GarageUi.card(this);wrapper.addView(card);
+   LinearLayout header=GarageUi.row(this);TextView title=GarageUi.text(this,operationTitle,16,GarageUi.TEXT,true);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+   TextView collapse=GarageUi.chip(this,operationCollapsed?"Развернуть":"Свернуть",accent,false,()->{operationCollapsed=!operationCollapsed;render();});header.addView(collapse);GarageUi.append(card,header,7);
+   queueText=GarageUi.text(this,"",13,accent,true);GarageUi.append(card,queueText,5);
+   operationBar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);operationBar.setMax(100);operationBar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));operationBar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(accent));GarageUi.append(card,operationBar,6);
+   stageText=GarageUi.text(this,"",13,GarageUi.TEXT,false);byteText=GarageUi.text(this,"",12,GarageUi.MUTED,false);GarageUi.append(card,stageText,6);GarageUi.append(card,byteText,6);
+   stageText.setVisibility(operationCollapsed?View.GONE:View.VISIBLE);byteText.setVisibility(operationCollapsed?View.GONE:View.VISIBLE);
+   BatchControl control=queue;if(control!=null){
+     LinearLayout controls=GarageUi.row(this);pauseBtn=GarageUi.chip(this,operationPaused?"Продолжить":"Пауза",accent,false,()->{if(controlsLocked)return;boolean pause=control.pause();operationPaused=pause;pauseBtn.setText(pause?"Продолжить":"Пауза");operationStage=pause?"Пауза после текущего архива…":"Продолжение…";updateOperation();});
+     stopBtn=GarageUi.chip(this,"Остановить",GarageUi.WARN,false,()->{control.stop();controlsLocked=true;operationStage="Остановка после текущего архива…";updateOperation();});
+     controls.addView(pauseBtn,new LinearLayout.LayoutParams(0,-2,1));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=GarageUi.dp(this,6);controls.addView(stopBtn,p);GarageUi.append(card,controls,0);
+   }else{pauseBtn=null;stopBtn=null;}updateOperation();return wrapper;
+ }
+ void updateOperation(){
+   if(!busy||operationBar==null)return;boolean known=archiveTotal>0&&!controlsLocked;
+   queueText.setText(known?"Архивы: "+archiveDone+" / "+archiveTotal+" · "+(archiveDone*100/archiveTotal)+"%": "Обработка");
+   operationBar.setIndeterminate(!known);if(known)operationBar.setProgress(archiveDone*100/archiveTotal);
+   stageText.setText(operationStage);byteText.setText(operationBytes);if(pauseBtn!=null){pauseBtn.setEnabled(!controlsLocked);pauseBtn.setAlpha(controlsLocked?.4f:1f);}if(stopBtn!=null){stopBtn.setEnabled(!controlsLocked);stopBtn.setAlpha(controlsLocked?.4f:1f);}
+ }
+ void queueProgress(int done,int total){runOnUiThread(()->{if(alive&&busy){archiveDone=done;archiveTotal=total;operationBytes="";updateOperation();}});}
+ void lockQueue(){runOnUiThread(()->{if(alive&&busy){controlsLocked=true;operationBytes="";updateOperation();}});}
+ InputStream measured(InputStream input,Uri uri){
+   long size=-1;try{if("file".equals(uri.getScheme()))size=localFile(uri).length();else try(android.database.Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.SIZE},null,null,null)){if(c!=null&&c.moveToFirst()&&!c.isNull(0))size=c.getLong(0);}}catch(Exception ignored){}
+   final long total=size;return new FilterInputStream(input){long bytes,start=SystemClock.elapsedRealtime(),last=start;
+     void report(long n){if(n<=0)return;bytes+=n;long now=SystemClock.elapsedRealtime();if(now-last<250&&bytes!=total)return;last=now;double rate=bytes/(Math.max(1,now-start)/1000.0)/1048576.0;
+       String line=String.format(Locale.ROOT,"Чтение: %.1f МБ%s · %.1f МБ/с",bytes/1048576.0,total>0?String.format(Locale.ROOT," / %.1f МБ",total/1048576.0):"",rate);
+       runOnUiThread(()->{if(alive&&busy){operationBytes=line;updateOperation();}});
+     }
+     @Override public int read()throws IOException{int n=in.read();if(n>=0)report(1);return n;}
+     @Override public int read(byte[] b,int off,int len)throws IOException{int n=in.read(b,off,len);report(n);return n;}
+   };
  }
  void alert(String s){if(alive)new AlertDialog.Builder(this).setTitle("GTA SA MOD MANAGER").setMessage(s).setPositiveButton("OK",null).show();}
  File downloadRoot()throws IOException{return new File(Environment.getExternalStorageDirectory(),"Download").getCanonicalFile();}
@@ -149,13 +190,13 @@ public final class AutoInstallActivity extends Activity {
      try(BatchWorkspace workspace=BatchWorkspace.open(root.toPath())){Path work=workspace.work;if(workspace.cleaned>0)report.line("Очищено временных папок прошлых автоустановок: "+workspace.cleaned);
        ModEngine engine=null;try{engine=new ModEngine(Environment.getExternalStorageDirectory().toPath().resolve("GTASA"));}catch(IOException ex){report.line("! Mod Loader недоступен: "+ex.getMessage());}
        if(!direct&&engine==null)report.line("! Mod Loader отсутствует. Только IMG могут быть направлены в APK.");
-       int index=0;for(Uri uri:uris){
+       int index=0;queueProgress(0,uris.size());for(Uri uri:uris){
          if(!control.checkpoint()){report.line("Очередь остановлена; уже установленные моды сохранены.");break;}
          String name="Архив "+(++index);int start=report.installed.size();
          try{
            name=display(uri);step("Архив "+index+"/"+uris.size()+" · "+((index-1)*100L/uris.size())+"% очереди\nРаспаковка: "+name);
            Path part=Files.createTempDirectory(work,"package-");List<RecursiveArchives.Item> items;
-           try(InputStream in=openMod(uri)){if(in==null)throw new IOException("Нет доступа");items=RecursiveArchives.unpack(part,in,name);}
+           try(InputStream in=openMod(uri)){if(in==null)throw new IOException("Нет доступа");items=RecursiveArchives.unpack(part,measured(in,uri),name);}
            if(engine!=null)AutoRouter.installLoader(engine,Environment.getExternalStorageDirectory().toPath(),name,items,direct,report,this::resolveConflict);
            else AutoRouter.withoutLoader(items,direct,report);
            report.line("Пакет "+index+": "+name);
@@ -163,13 +204,13 @@ public final class AutoInstallActivity extends Activity {
            // Loader-only data no longer needed. Retain APK candidates until final combined rewrite.
            Set<File> keep=new HashSet<>();for(var x:report.apk)keep.add(x.file);for(var x:items)if(!keep.contains(x.file))Files.deleteIfExists(x.file.toPath());
          }catch(Exception ex){report.skip(name+" · "+ex.getMessage());}
-         finally{if(report.installed.size()>start)try{new InstallHistory(new File(getFilesDir(),"install-history").toPath()).save(name,new ArrayList<>(report.installed.subList(start,report.installed.size())));}catch(Exception ex){report.line("! Моды установлены, но запись истории не сохранена: "+ex.getMessage());}}
+         finally{queueProgress(index,uris.size());if(report.installed.size()>start)try{new InstallHistory(new File(getFilesDir(),"install-history").toPath()).save(name,new ArrayList<>(report.installed.subList(start,report.installed.size())));}catch(Exception ex){report.line("! Моды установлены, но запись истории не сохранена: "+ex.getMessage());}}
        }
        if(!control.seal()){report.line("APK-этап отменён. Уже установленные компоненты сохранены.");for(var x:report.apk)report.line("Не установлен в APK: "+x.path);}
        else if(report.apk.isEmpty()){
          report.line("✓ APK и подпись пропущены: нет ресурсов для APK.");
        }else{
-         runOnUiThread(()->{if(progress!=null){progress.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);progress.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);}});
+         lockQueue();
          try{
            File apk=checked(remembered());AutoApk.Plan plan=AutoApk.plan(apk,work,report.apk,report,this::step);
            if(plan.files.isEmpty()&&plan.inner.isEmpty())report.line("✓ Пересборка и подпись пропущены: нет подходящих замен.");
@@ -269,16 +310,9 @@ public final class AutoInstallActivity extends Activity {
    job("Проверка перед установкой",()->{File apk=checked(remembered());metadata(apk);ApkEditor.requireCert(ApkEditor.verifiedCert(apk),cert());return ()->{try{Uri u=FileProvider.getUriForFile(this,getPackageName()+".updates",apk);startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(Exception e){alert(e.getMessage());}};});
  }
  interface Task{Runnable run()throws Exception;}
- void step(String s){runOnUiThread(()->{if(alive&&progress!=null)progress.setMessage(s);});}
+ void step(String s){runOnUiThread(()->{if(alive&&busy){operationStage=s;updateOperation();}});}
  void job(String title,Task task){
-   if(busy)return;busy=true;BatchControl control=queue;
-   progress=new ProgressDialog(this);progress.setTitle(title);progress.setMessage("Подготовка…");progress.setIndeterminate(true);progress.setCancelable(false);
-   if(control!=null){progress.setButton(AlertDialog.BUTTON_NEUTRAL,"Пауза",(d,w)->{});progress.setButton(AlertDialog.BUTTON_NEGATIVE,"Остановить",(d,w)->{});}
-   progress.show();
-   if(control!=null){
-     progress.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{boolean pause=control.pause();((Button)v).setText(pause?"Продолжить":"Пауза");if(pause)progress.setMessage("Пауза после текущего архива…");});
-     progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->{control.stop();v.setEnabled(false);progress.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);progress.setMessage("Остановка после текущего архива…");});
-   }
-   worker.execute(()->{try{Runnable done=task.run();runOnUiThread(()->{if(!alive)return;progress.dismiss();progress=null;queue=null;busy=false;if(done!=null)done.run();});}catch(Exception e){runOnUiThread(()->{if(!alive)return;progress.dismiss();progress=null;queue=null;busy=false;alert("Ошибка: "+e.getMessage());});}});
+   if(busy)return;busy=true;operationTitle=title;operationStage="Подготовка…";operationBytes="";archiveDone=0;archiveTotal=0;controlsLocked=false;operationPaused=false;operationCollapsed=false;render();
+   worker.execute(()->{try{Runnable done=task.run();runOnUiThread(()->{if(!alive)return;queue=null;busy=false;operationBar=null;render();if(done!=null)done.run();});}catch(Exception e){runOnUiThread(()->{if(!alive)return;queue=null;busy=false;operationBar=null;render();alert("Ошибка: "+e.getMessage());});}});
  }
 }

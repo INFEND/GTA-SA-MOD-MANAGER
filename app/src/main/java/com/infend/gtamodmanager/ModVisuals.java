@@ -19,12 +19,19 @@ final class ModVisuals {
      return 3;
    }return 10;
  }
- static int category(Path folder,String name)throws IOException{
-   Set<String> types=new HashSet<>();int count=0;
+ static final class Info {
+   final int category;final long bytes;final boolean complete;
+   Info(int category,long bytes,boolean complete){this.category=category;this.bytes=bytes;this.complete=complete;}
+ }
+ static Info inspect(Path folder,String name)throws IOException{
+   Set<String> types=new HashSet<>();int count=0;long bytes=0;boolean complete=true;
    try(var paths=Files.walk(folder)){for(Path p:(Iterable<Path>)paths::iterator){
      if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS))continue;
-     if(++count>100000)break;types.add(ModEngine.extension(p.getFileName().toString()));
-   }}return classify(name,types);
+     if(++count>100000){complete=false;break;}types.add(ModEngine.extension(p.getFileName().toString()));
+     bytes+=Files.size(p);
+   }}return new Info(classify(name,types),bytes,complete);
  }
+ static int category(Path folder,String name)throws IOException{return inspect(folder,name).category;}
  static String icon(int category){switch(category){case 1:return "layers";case 2:return "layers";case 3:return "layers";case 4:return "palette";case 5:return "play";case 6:return "layers";case 7:return "file";case 8:return "code";case 9:return "code";default:return "archive";}}
 }
+
