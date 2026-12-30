@@ -25,6 +25,18 @@ final class ModPriority {
    if(found<0)lines.add(end,mod+" = "+priority);else lines.set(found,mod+" = "+priority);
    return lines;
  }
+ List<String> backups()throws IOException{
+   List<String> rows=new ArrayList<>();try(var paths=Files.list(backup)){for(Path p:(Iterable<Path>)paths::iterator){String n=p.getFileName().toString();if(n.matches("modloader-[0-9a-f-]{36}\\.ini")&&Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)&&Files.size(p)<=1024*1024)rows.add(n);}}rows.sort(String.CASE_INSENSITIVE_ORDER);return rows;
+ }
+ String restore(String name)throws IOException{
+   if(!backups().contains(name))throw new IOException("Копия не найдена");
+   if(!Files.isRegularFile(config,LinkOption.NOFOLLOW_LINKS)||Files.size(config)>1024*1024)throw new IOException("Текущий INI недоступен");
+   byte[] old=Files.readAllBytes(config),next=Files.readAllBytes(backup.resolve(name));String raw=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(next)).toString();profile(Arrays.asList(raw.split("\\r?\\n",-1)));
+   Path previous=backup.resolve("modloader-"+UUID.randomUUID()+".ini");Files.write(previous,old,StandardOpenOption.CREATE_NEW);
+   Path temp=Files.createTempFile(e.mods,".gmm-restore-",".tmp");
+   try{Files.write(temp,next);if(!Arrays.equals(old,Files.readAllBytes(config)))throw new IOException("INI изменился извне");Files.move(temp,config,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temp);}
+   return "INI восстановлен. Предыдущий файл сохранён: "+previous.getFileName()+"\nПерезапусти GTA.";
+ }
  String set(String mod,int priority)throws IOException{
    if(!e.list(false).contains(mod))throw new IOException("Мод не активен");
    if(!Files.isRegularFile(config,LinkOption.NOFOLLOW_LINKS)||Files.size(config)>1024*1024)throw new IOException("modloader.ini не найден или слишком большой");
