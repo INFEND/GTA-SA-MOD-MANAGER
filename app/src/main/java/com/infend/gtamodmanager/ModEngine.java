@@ -32,19 +32,38 @@ public final class ModEngine {
         String s=raw.replace('\\','/'); if(s.startsWith("/")||s.contains(":")||s.length()>800||s.chars().anyMatch(c->c<32))throw new IOException("Недопустимый путь: "+raw);
         StringJoiner j=new StringJoiner("/"); for(String p:s.split("/")){if(p.isEmpty()||p.equals("."))continue; if(p.equals("..")||p.length()>180||p.startsWith(".")||p.endsWith(" ")||p.endsWith("."))throw new IOException("Недопустимый путь: "+raw);j.add(p);} if(j.length()==0)throw new IOException("Пустой путь");return j.toString();
     }
+    /** Known non-game metadata: discard, never create on disk. Validate traversal even for ignored entries. */
+    static boolean archiveMetadata(String raw)throws IOException{
+        String s=raw.replace('\\','/');
+        if(s.startsWith("/")||s.contains(":")||s.length()>800||s.chars().anyMatch(c->c<32))throw new IOException("Недопустимый путь: "+raw);
+        boolean metadata=false;
+        for(String p:s.split("/")){
+            if(p.isEmpty()||p.equals("."))continue;
+            if(p.equals("..")||p.length()>180||p.endsWith(" ")||p.endsWith("."))throw new IOException("Недопустимый путь: "+raw);
+            String low=p.toLowerCase(Locale.ROOT);
+            if(low.equals(".nomedia")||low.equals(".ds_store")||low.equals("__macosx")||low.startsWith("._")||low.equals("thumbs.db")||low.equals("desktop.ini"))metadata=true;
+        }
+        return metadata;
+    }
+    static long drainMetadata(InputStream in,long max)throws IOException{
+        byte[] b=new byte[8192];long total=0;int n;
+        while((n=in.read(b))!=-1){total+=n;if(total>max)throw new IOException("Лимит распаковки служебных файлов");}
+        return total;
+    }
     static String extension(String name){int k=name.lastIndexOf('.');return k<0?"":name.substring(k+1).toLowerCase(Locale.ROOT);}
     static boolean docs(String p){String f=p.substring(p.lastIndexOf('/')+1).toLowerCase(Locale.ROOT);return f.startsWith("readme")||f.startsWith("license")||f.startsWith("changelog")||f.startsWith("credits")||f.startsWith("установка")||f.startsWith("описание");}
     public Plan analyze(InputStream input,String original) throws IOException {
         Path d=Files.createTempDirectory(staging,"import-"); Plan p=new Plan(d,cleanName(original)); Set<String> seen=new HashSet<>();
         try {
             if(original.toLowerCase(Locale.ROOT).endsWith(".zip")){
-                try(ZipInputStream z=new ZipInputStream(new BufferedInputStream(input))){ZipEntry e;while((e=z.getNextEntry())!=null){if(++p.entries>MAX_FILES)throw new IOException("Слишком много записей"); if(e.isDirectory()){safePath(e.getName());if(z.read()!=-1)throw new IOException("Запись каталога содержит данные");z.closeEntry();continue;} entry(p,seen,e.getName(),z);z.closeEntry();}}
+                try(ZipInputStream z=new ZipInputStream(new BufferedInputStream(input))){ZipEntry e;while((e=z.getNextEntry())!=null){if(++p.entries>MAX_FILES)throw new IOException("Слишком много записей"); if(archiveMetadata(e.getName())){p.bytes+=drainMetadata(z,LIMIT-p.bytes);z.closeEntry();continue;} if(e.isDirectory()){safePath(e.getName());if(z.read()!=-1)throw new IOException("Запись каталога содержит данные");z.closeEntry();continue;} entry(p,seen,e.getName(),z);z.closeEntry();}}
             } else {p.entries=1;entry(p,seen,original,input);}
             if(p.files.isEmpty())p.warnings.add("Нет поддерживаемых игровых файлов");
             findConflicts(p);return p;
         } catch(IOException|RuntimeException e){try{deleteTree(d);}catch(IOException cleanup){e.addSuppressed(cleanup);}throw e;}
     }
     void entry(Plan p,Set<String> seen,String original,InputStream in)throws IOException{
+        if(archiveMetadata(original)){p.bytes+=drainMetadata(in,LIMIT-p.bytes);return;}
         String rel=safePath(original);String low=rel.toLowerCase(Locale.ROOT);String ext=extension(rel);
         if(!seen.add(low))throw new IOException("Повторяющийся путь: "+rel);
         boolean install=false;

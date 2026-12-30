@@ -27,7 +27,11 @@ final class RecursiveArchives {
    ArchiveSupport.withZip(work,in,name,z->{try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(z))){
      Set<String> seen=new HashSet<>();ZipEntry e;int files=0;
      while((e=zip.getNextEntry())!=null){
-       b.entry();String rel=ModEngine.safePath(e.getName()),path=prefix+rel;
+       b.entry();
+       if(ModEngine.archiveMetadata(e.getName())){
+         byte[] ignored=new byte[8192];int n;while((n=zip.read(ignored))!=-1)b.add(n);zip.closeEntry();if(!e.isDirectory())files++;continue;
+       }
+       String rel=ModEngine.safePath(e.getName()),path=prefix+rel;
        if(!seen.add(rel.toLowerCase(Locale.ROOT))||!GameSnapshot.safe(path))throw new IOException("Повтор или небезопасный путь: "+path);
        if(e.isDirectory()){if(zip.read()!=-1)throw new IOException("Некорректная папка");zip.closeEntry();continue;}
        files++;File data=save(work,zip,b);zip.closeEntry();

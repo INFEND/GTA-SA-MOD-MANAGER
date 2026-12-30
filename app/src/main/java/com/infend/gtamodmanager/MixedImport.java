@@ -28,6 +28,7 @@ final class MixedImport {
      ZipEntry item;int count=0;
      while((item=zip.getNextEntry())!=null){
        if(++count>ModEngine.MAX_FILES)throw new IOException("Лимит записей");
+       if(ModEngine.archiveMetadata(item.getName())){p.bytes+=ModEngine.drainMetadata(zip,ModEngine.LIMIT-p.bytes);zip.closeEntry();continue;}
        String rel=ModEngine.safePath(item.getName()),low=rel.toLowerCase(Locale.ROOT);
        if(!paths.add(low))throw new IOException("Повтор пути: "+rel);
        if(item.isDirectory()){if(zip.read()!=-1)throw new IOException("Некорректный каталог");zip.closeEntry();continue;}

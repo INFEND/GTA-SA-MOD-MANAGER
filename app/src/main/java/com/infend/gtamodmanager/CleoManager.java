@@ -47,6 +47,7 @@ final class CleoManager {
        java.util.zip.ZipEntry entry;
        while((entry=zip.getNextEntry())!=null){
          if(++count>10000)throw new IOException("Слишком много записей");
+         if(ModEngine.archiveMetadata(entry.getName())){total+=ModEngine.drainMetadata(zip,128L*1024*1024-total);zip.closeEntry();continue;}
          String rel=ModEngine.safePath(entry.getName());
          if(!paths.add(rel.toLowerCase(Locale.ROOT)))throw new IOException("Повтор пути: "+rel);
          if(entry.isDirectory()){if(zip.read()!=-1)throw new IOException("Некорректная папка");zip.closeEntry();continue;}

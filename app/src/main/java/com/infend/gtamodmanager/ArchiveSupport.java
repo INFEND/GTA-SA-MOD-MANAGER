@@ -45,16 +45,17 @@ final class ArchiveSupport {
     byte[] b=new byte[65536];long total=0;int n;while((n=in.read(b))!=-1){if((total+=n)>max)throw new IOException("Превышен лимит размера");out.write(b,0,n);}
  }
  static class Writer extends OutputStream{
-    final ZipOutputStream z;final Set<String> names=new HashSet<>();int count;long total,remaining;boolean open;
+    final ZipOutputStream z;final Set<String> names=new HashSet<>();int count;long total,remaining;boolean open,discard;
     Writer(ZipOutputStream z){this.z=z;}
     boolean start(String raw,boolean dir,long size)throws IOException{
-      if(++count>ModEngine.MAX_FILES)throw new IOException("Слишком много записей");String n=ModEngine.safePath(raw);if(dir)return false;
-      if(!names.add(n.toLowerCase(Locale.ROOT)))throw new IOException("Повтор пути");
+      if(++count>ModEngine.MAX_FILES)throw new IOException("Слишком много записей");
+      discard=ModEngine.archiveMetadata(raw);String n=discard?null:ModEngine.safePath(raw);if(dir)return false;
+      if(!discard&&!names.add(n.toLowerCase(Locale.ROOT)))throw new IOException("Повтор пути");
       if(size<0||size>ModEngine.LIMIT-total)throw new IOException("Недопустимый размер");
-      remaining=size;z.putNextEntry(new ZipEntry(n));open=true;return true;
+      remaining=size;if(!discard)z.putNextEntry(new ZipEntry(n));open=true;return true;
     }
     public void write(int b)throws IOException{write(new byte[]{(byte)b},0,1);}
-    public void write(byte[] b,int off,int len)throws IOException{if(!open||len>remaining||total+len>ModEngine.LIMIT)throw new IOException("Лимит распаковки");z.write(b,off,len);total+=len;remaining-=len;}
-    void finish()throws IOException{if(remaining!=0)throw new IOException("Неверный размер записи");z.closeEntry();open=false;}
+    public void write(byte[] b,int off,int len)throws IOException{if(!open||len>remaining||total+len>ModEngine.LIMIT)throw new IOException("Лимит распаковки");if(!discard)z.write(b,off,len);total+=len;remaining-=len;}
+    void finish()throws IOException{if(remaining!=0)throw new IOException("Неверный размер записи");if(!discard)z.closeEntry();open=false;discard=false;}
  }
 }
