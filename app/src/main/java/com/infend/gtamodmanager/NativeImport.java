@@ -16,6 +16,19 @@ final class NativeImport {
    }
    if(!load||!dynamic)throw new IOException("Нет PT_LOAD/PT_DYNAMIC");
  }
+ static void checkActivation(ModEngine e,Path folder)throws IOException{
+   Set<String> libs=new HashSet<>();
+   try(var files=Files.walk(folder)){for(Path p:(Iterable<Path>)files::iterator){
+     if(Files.isSymbolicLink(p))throw new IOException("Символическая ссылка в моде");
+     if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS))continue;
+     String name=p.getFileName().toString().toLowerCase(Locale.ROOT);
+     if(!name.endsWith(".so"))continue;
+     if(!ModBackup.nativeFile(name)||!libs.add(name))throw new IOException("Недопустимая или повторяющаяся библиотека: "+name);
+     validate(p);
+   }}
+   if(libs.isEmpty())return;
+   try(var paths=Files.walk(e.mods)){for(Path p:(Iterable<Path>)paths::iterator)if(Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)&&libs.contains(p.getFileName().toString().toLowerCase(Locale.ROOT)))throw new IOException("Конфликт активного плагина: "+p.getFileName());}
+ }
  static String installDisabled(ModEngine e,String raw,InputStream in)throws IOException{
    if(raw==null||!ModEngine.safePath(raw).equals(raw)||raw.contains("/")||!raw.toLowerCase(Locale.ROOT).endsWith(".so")||raw.toLowerCase(Locale.ROOT).startsWith("libstd.")||Set.of("libgame.so","libmodloader.so","libaml.so","libcleo.so","libshadowhook.so").contains(raw.toLowerCase(Locale.ROOT)))throw new IOException("Допустим отдельный сторонний .so, не системная библиотека загрузчика");
    try(var paths=Files.walk(e.mods)){for(Path p:(Iterable<Path>)paths::iterator)if(Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)&&p.getFileName().toString().equalsIgnoreCase(raw))throw new IOException("Конфликт активного плагина: "+raw);}
