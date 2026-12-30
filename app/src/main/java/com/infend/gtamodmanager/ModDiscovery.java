@@ -24,12 +24,13 @@ final class ModDiscovery {
  static boolean recognizedName(String raw){
    String n=raw.replace('\\','/').toLowerCase(Locale.ROOT),leaf=n.substring(n.lastIndexOf('/')+1),ext=ModEngine.extension(leaf);
    if(STRONG.contains(ext)||GAME_NAMES.contains(leaf))return true;
-   boolean gta=n.contains("gtasa")||n.contains("gta_sa")||n.contains("gta-sa")||n.contains("san andreas")||n.contains("san_andreas")||n.contains("modloader/")||n.contains("cleo/")||n.contains("monetloader/")||n.contains("moonloader/");
+   boolean gta=n.contains("gtasa")||n.contains("gta_sa")||n.contains("gta-sa")||n.contains("san andreas")||n.contains("san_andreas")||n.contains("modloader/")||n.contains("cleo/")||n.contains("monetloader/")||n.contains("moonloader/")||n.contains("android_unprotected/")||n.contains("com.rockstargames.gtasa/")||n.contains("panmods/")||n.contains("f92plugins/");
    return gta&&(ModEngine.SAFE.contains(ext)||Set.of("lua","cs","so","asi").contains(ext));
  }
  static boolean archive(String n){return RecursiveArchives.FORMATS.contains(ModEngine.extension(n));}
  static boolean loose(Path path,String relative)throws IOException{
    String ext=ModEngine.extension(relative);
+   if(ext.equals("so")){if(!AmlRoutes.nativeName(path.getFileName().toString()))return false;try{NativeImport.validate(path);return recognizedName(relative)||relative.toLowerCase(Locale.ROOT).contains("aml");}catch(IOException e){return false;}}
    if(!recognizedName(relative)||Files.size(path)==0)return false;
    if(ext.equals("dff")||ext.equals("txd")){try{ImgEditor.validate(path.toFile(),path.getFileName().toString());return true;}catch(IOException e){return false;}}
    if(ext.equals("img")){try(RandomAccessFile f=new RandomAccessFile(path.toFile(),"r")){ImgImport.table(f);return true;}catch(IOException e){return false;}}

@@ -7,7 +7,7 @@ import java.util.zip.*;
 final class GameSnapshot {
  static final long MAX=16L*1024*1024*1024;
  static final int COUNT=100000;
- static final Set<String> EXCLUDE=Set.of("gmm-staging","gmm-cleo-staging","gmm-lua-staging");
+ static final Set<String> EXCLUDE=Set.of("gmm-staging","gmm-cleo-staging","gmm-lua-staging","gmm-deployment");
  static final class Entry {final Path file;final String name;final long size,modified;Entry(Path file,String name)throws IOException{this.file=file;this.name=name;size=Files.size(file);modified=Files.getLastModifiedTime(file,LinkOption.NOFOLLOW_LINKS).toMillis();}}
  static boolean safe(String path){if(path.length()>1000||path.contains(":")||path.contains("\\")||path.chars().anyMatch(c->c<32))return false;for(String p:path.split("/",-1))if(p.isEmpty()||p.equals(".")||p.equals("..")||p.length()>255)return false;return true;}
  static List<Entry> scan(Map<String,Path> roots)throws IOException{
@@ -31,7 +31,7 @@ final class GameSnapshot {
  static String write(List<Entry> entries,OutputStream output)throws IOException{
    long total=0;
    try(ZipOutputStream z=new ZipOutputStream(new BufferedOutputStream(output))){
-     z.putNextEntry(new ZipEntry("GMM-SNAPSHOT.txt"));z.write("GMM-SNAPSHOT-V1\nRead-only export of accessible GTASA and Android/media files. Not a full game backup. Restore manually after inspection.\n".getBytes(StandardCharsets.UTF_8));z.closeEntry();
+     z.putNextEntry(new ZipEntry("GMM-SNAPSHOT.txt"));z.write("GMM-SNAPSHOT-V1\nRead-only export of accessible game and CLEO directories. Not a full game backup. Restore manually after inspection.\n".getBytes(StandardCharsets.UTF_8));z.closeEntry();
      byte[] buf=new byte[65536];
      for(Entry e:entries){
        if(!Files.isRegularFile(e.file,LinkOption.NOFOLLOW_LINKS)||Files.size(e.file)!=e.size||Files.getLastModifiedTime(e.file,LinkOption.NOFOLLOW_LINKS).toMillis()!=e.modified)throw new IOException("Файл изменился: "+e.name);
@@ -41,6 +41,6 @@ final class GameSnapshot {
        z.closeEntry();total+=e.size;
      }
    }
-   return "Снимок создан: "+entries.size()+" файлов, "+String.format(Locale.ROOT,"%.2f ГиБ",total/1073741824.0)+".\nСодержит доступные данные GTASA и Android/media. APK, Android/data, OBB не включены. Восстановление вручную.";
+   return "Снимок создан: "+entries.size()+" файлов, "+String.format(Locale.ROOT,"%.2f ГиБ",total/1073741824.0)+".\nСодержит доступные данные выбранной версии GTA. APK и OBB не включены. Восстановление вручную.";
  }
 }

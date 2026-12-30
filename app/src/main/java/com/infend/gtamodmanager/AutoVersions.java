@@ -19,7 +19,7 @@ final class AutoVersions {
      if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)||paths.size()>=100000)throw new IOException("Недопустимый файл или лимит записей");paths.add(p);
    }}
    paths.sort(Comparator.comparing(p->dir.relativize(p).toString()));
-   byte[] b=new byte[65536];for(Path p:paths){String rel=dir.relativize(p).toString().replace('\\','/');ModBackup.validateFile(rel);d.update(rel.getBytes(StandardCharsets.UTF_8));d.update((byte)0);
+   byte[] b=new byte[65536];for(Path p:paths){String rel=dir.relativize(p).toString().replace('\\','/');try{AmlRoutes.validate(rel);}catch(IOException notAml){ModBackup.validateBackupFile(rel,p);}d.update(rel.getBytes(StandardCharsets.UTF_8));d.update((byte)0);
      MessageDigest content=sha();try(InputStream in=Files.newInputStream(p)){int n;while((n=in.read(b))!=-1)content.update(b,0,n);}
      d.update(content.digest());
    }return hex(d.digest());

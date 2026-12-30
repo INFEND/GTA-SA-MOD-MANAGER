@@ -11,9 +11,9 @@ final class CleoManager {
  static final Set<String> TYPES=Set.of("csa","csi","cs","fxt");
  final Path active, saved, temp;
  CleoManager(Path root)throws IOException{
-   root=root.toRealPath();Path mod=root.resolve("modloader");
-   active=mod.resolve("CLEO");
-   if(!Files.isDirectory(mod,LinkOption.NOFOLLOW_LINKS)||!Files.isDirectory(active,LinkOption.NOFOLLOW_LINKS))throw new IOException("CLEO не найден в GTASA/modloader/CLEO. Сначала проверь загрузчик.");
+   root=root.toRealPath();GamePaths layout=GamePaths.fromRoot(root);Path mod=root.resolve("modloader");
+   active=layout!=null?layout.cleo:mod.resolve("CLEO");
+   if(!GamePaths.directory(active))throw new IOException("CLEO не найден: "+active+". Сначала запусти GTA с CLEO.");
    saved=ModEngine.directory(root.resolve("GMM-cleo-managed"));temp=ModEngine.directory(root.resolve("GMM-cleo-staging"));
  }
  static String name(String n)throws IOException{

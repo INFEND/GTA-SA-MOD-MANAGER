@@ -17,6 +17,7 @@ final class NativeImport {
    if(!load||!dynamic)throw new IOException("Нет PT_LOAD/PT_DYNAMIC");
  }
  static void checkActivation(ModEngine e,Path folder)throws IOException{
+   if(e.aml!=null){e.aml.members(folder.getFileName().toString(),folder,true);return;}
    Set<String> libs=new HashSet<>();
    try(var files=Files.walk(folder)){for(Path p:(Iterable<Path>)files::iterator){
      if(Files.isSymbolicLink(p))throw new IOException("Символическая ссылка в моде");
@@ -34,10 +35,10 @@ final class NativeImport {
    try(var paths=Files.walk(e.mods)){for(Path p:(Iterable<Path>)paths::iterator)if(Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)&&p.getFileName().toString().equalsIgnoreCase(raw))throw new IOException("Конфликт активного плагина: "+raw);}
    Path stage=Files.createTempDirectory(e.staging,"native-");boolean moved=false;
    try{
-     Path file=stage.resolve(raw);try(OutputStream out=Files.newOutputStream(file)){ArchiveSupport.copy(in,out,64L*1024*1024);}validate(file);
+     Path file=stage.resolve(e.aml!=null?"mods/"+raw:raw);Files.createDirectories(file.getParent());try(OutputStream out=Files.newOutputStream(file)){ArchiveSupport.copy(in,out,64L*1024*1024);}validate(file);
      String id=ModEngine.PREFIX+ModEngine.cleanName(raw)+"_native_"+UUID.randomUUID().toString().substring(0,8);
      ModEngine.move(stage,e.disabled.resolve(id));moved=true;
-     return "Плагин подготовлен, но отключён: "+id+"\nАктивируй только если автор подтвердил GTA 2.11 ARM64 и std.asi. ELF-проверка не гарантирует совместимость ABI и символов. При вылете отключи мод.";
+     return "Плагин подготовлен, но отключён: "+id+"\nАктивируй только если автор подтвердил "+(e.aml!=null?"GTA 2.10 ARM64 AML":"GTA 2.11 ARM64 и std.asi")+". ELF-проверка не гарантирует совместимость ABI и символов. При вылете отключи мод.";
    }finally{if(!moved)ModEngine.deleteTree(stage);}
  }
 }

@@ -15,6 +15,9 @@ final class GameExport {
    if(splits!=null)for(String s:splits){Path x=Paths.get(s).toRealPath();String n=x.getFileName().toString();if(!n.matches("[A-Za-z0-9_.-]+\\.apk")||n.equalsIgnoreCase("base.apk"))throw new IOException("Некорректное имя split APK");entries.add(new GameSnapshot.Entry(x,"APK/"+n));}
    return write(entries,"GMM-APK-EXPORT-V1\nPackage: "+PACKAGE+"\nVersion: "+version+"\nBase APK and installed splits, read-only export.",out);
  }
+ static String unprotectedFiles(GamePaths g,OutputStream out)throws IOException{
+   Map<String,Path> roots=g.snapshotRoots();if(GamePaths.directory(g.obb))roots.put("AML210-obb",g.obb);if(!g.ready())throw new IOException("GTA 2.10 не найдена: "+g.files);return write(GameSnapshot.scan(roots),"GMM-AML210-EXPORT-V1\nAndroid_unprotected data, OBB and CLEO; read-only.",out);
+ }
  static String protectedFiles(Path storage,OutputStream out)throws IOException{
    Map<String,Path> roots=new LinkedHashMap<>();List<String> missing=new ArrayList<>();
    for(String section:new String[]{"data","obb"}){

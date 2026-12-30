@@ -6,7 +6,7 @@ import java.util.*;
 final class LuaManager {
  final Path active,saved,temp;
  LuaManager(Path storage,Path root)throws IOException{
-   Path base=storage.toRealPath();Path p=base.resolve("Android/media/com.rockstargames.gtasa/monetloader");
+   Path base=storage.toRealPath();GamePaths layout=GamePaths.fromRoot(root);Path p=layout!=null?layout.lua():base.resolve("Android/media/com.rockstargames.gtasa/monetloader");
    if(!Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS)||!p.toRealPath().equals(p))throw new IOException("MonetLoader не обнаружен: "+p);
    active=p;Path r=root.toRealPath();saved=ModEngine.directory(r.resolve("GMM-lua-managed"));temp=ModEngine.directory(r.resolve("GMM-lua-staging"));
  }

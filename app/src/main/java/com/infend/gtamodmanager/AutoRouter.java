@@ -48,6 +48,7 @@ final class AutoRouter {
    installLoader(engine,storage,title,items,direct,result,null);
  }
  static void installLoader(ModEngine engine,Path storage,String title,List<RecursiveArchives.Item> items,boolean direct,Result result,ConflictGuard.Resolver resolver)throws IOException{
+   if(engine.aml!=null){installAml(engine,storage,title,items,direct,result,resolver);return;}
    List<RecursiveArchives.Item> scripts=new ArrayList<>(),apkPending=new ArrayList<>();
    Path stage=Files.createTempDirectory(engine.staging,"auto-");ModEngine.Plan plan=new ModEngine.Plan(stage,ModEngine.cleanName(title));
    Set<String> seen=new HashSet<>();
@@ -86,4 +87,69 @@ final class AutoRouter {
      }
    }finally{ModEngine.deleteTree(stage);}
  }
+ static void installAml(ModEngine e,Path storage,String title,List<RecursiveArchives.Item> items,boolean direct,Result result,ConflictGuard.Resolver resolver)throws IOException{
+   Path stage=Files.createTempDirectory(e.staging,"aml-auto-");ModEngine.Plan p=new ModEngine.Plan(stage,ModEngine.cleanName(title));
+   List<RecursiveArchives.Item> apkPending=new ArrayList<>(),lua=new ArrayList<>(),flatModels=new ArrayList<>();Set<String> seen=new HashSet<>();
+   try{
+     for(RecursiveArchives.Item x:items){
+       String leaf=x.leaf(),ext=ModEngine.extension(leaf);
+       if(ModEngine.docs(x.path)||DOCS.contains(ext))continue;
+       if(ext.equals("lua")){lua.add(x);continue;}
+       if(AmlRoutes.rejected(leaf)){result.skip(x.path+" · системный/неподдерживаемый файл");continue;}
+       try{
+         String rel=AmlRoutes.route(x.path);
+         if(rel!=null&&(!direct||rel.startsWith("cleo/")||rel.startsWith("configs/")||ext.equals("so"))){
+           addAml(p,seen,rel,x.file.toPath());result.line("→ "+rel);continue;
+         }
+         if(!direct&&ImgEditor.supported(leaf)){flatModels.add(x);continue;}
+         if(!direct&&isImg(leaf)){
+           String img="files/models/"+leaf;
+           if(Files.isRegularFile(AmlRoutes.destination(e.aml.g,img),LinkOption.NOFOLLOW_LINKS)){addAml(p,seen,img,x.file.toPath());result.line("→ "+img);continue;}
+         }
+         if(!forbidden(x.path)&&(isImg(leaf)||ImgEditor.supported(leaf)||direct&&ModEngine.SAFE.contains(ext))){apkPending.add(x);continue;}
+         result.skip(x.path+" · нет подтверждённого пути для GTA 2.10 AML");
+       }catch(Exception ex){result.skip(x.path+" · "+ex.getMessage());}
+     }
+     // Patch existing external IMG only when a resource has a unique exact target.
+     if(!flatModels.isEmpty())routeExternalImg(e,p,seen,flatModels,apkPending,result);
+     if(!p.files.isEmpty()){
+       AutoVersions.Outcome o=new AutoVersions(e).install(title,p,resolver);
+       if(o.changed){result.installed.add(new InstallHistory.Item("mod",o.id));result.ok("AML / "+o.id+" ("+p.files.size()+" файлов, включён)");}
+       result.line("• "+o.note);
+     }
+     result.apk.addAll(apkPending);
+     for(RecursiveArchives.Item x:lua)try{
+       LuaManager l=new LuaManager(storage,e.root);String n=x.leaf();Path copy=CleoManager.existing(l.saved,n);
+       if(copy!=null&&Arrays.equals(CleoManager.digest(copy),CleoManager.digest(x.file.toPath()))){int st=l.state(n);if(st==1){result.line("• Lua уже установлен: "+n);continue;}if(st==0)l.enable(n);else throw new IOException("Изменён извне");}
+       else try(InputStream in=new FileInputStream(x.file)){l.add(n,in);}
+       result.installed.add(new InstallHistory.Item("lua",n));result.ok("Lua / "+n);
+     }catch(Exception ex){result.skip(x.path+" · "+ex.getMessage());}
+   }finally{ModEngine.deleteTree(stage);}
+ }
+ static void addAml(ModEngine.Plan plan,Set<String> seen,String rel,Path src)throws IOException{
+   AmlRoutes.validateContent(rel,src);String key=rel.toLowerCase(Locale.ROOT);
+   if(!seen.add(key))throw new IOException("Повтор целевого пути: "+rel);
+   Path dst=plan.dir.resolve(rel);Files.createDirectories(dst.getParent());
+   try{Files.copy(src,dst);plan.files.add(rel);}catch(IOException ex){seen.remove(key);Files.deleteIfExists(dst);throw ex;}
+ }
+ static void routeExternalImg(ModEngine e,ModEngine.Plan p,Set<String> seen,List<RecursiveArchives.Item> models,List<RecursiveArchives.Item> fallback,Result result)throws IOException{
+   Path root=e.aml.g.files.resolve("models");Map<String,Map<String,File>> changes=new LinkedHashMap<>();Map<String,Path> imgs=new LinkedHashMap<>();Map<String,List<String>> targets=new HashMap<>();
+   if(GamePaths.directory(root))try(var walk=Files.walk(root)){for(Path file:(Iterable<Path>)walk::iterator){
+     if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||!isImg(file.toString())||imgs.size()>=64)continue;
+     String rel="files/models/"+root.relativize(file).toString().replace('\\','/');
+     if(seen.contains(rel.toLowerCase(Locale.ROOT)))continue;
+     try{List<String> entries=ImgEditor.list(file.toFile());imgs.put(rel,file);for(String name:entries)targets.computeIfAbsent(name.toLowerCase(Locale.ROOT),k->new ArrayList<>()).add(rel+"/"+name);}catch(IOException ignored){}
+   }}
+   for(var x:models)try{
+     String name=match(x.path,targets.getOrDefault(x.leaf().toLowerCase(Locale.ROOT),List.of()));
+     if(name==null){fallback.add(x);continue;}int slash=name.lastIndexOf('/');String img=name.substring(0,slash),inner=name.substring(slash+1);ImgEditor.validate(x.file,inner);
+     if(changes.computeIfAbsent(img,k->new LinkedHashMap<>()).putIfAbsent(inner,x.file)!=null)throw new IOException("Повтор модели");
+   }catch(IOException ex){result.skip(x.path+" · "+ex.getMessage());}
+   for(var group:changes.entrySet()){
+     Path temp=Files.createTempFile(e.staging,"aml-img-",".img");
+     try{ImgEditor.rebuild(imgs.get(group.getKey()).toFile(),temp.toFile(),group.getValue(),s->{});addAml(p,seen,group.getKey(),temp);result.line("→ "+group.getKey()+" · "+group.getValue().size()+" замен");}
+     catch(Exception ex){result.skip(group.getKey()+" · "+ex.getMessage());}finally{Files.deleteIfExists(temp);}
+   }
+ }
+
 }

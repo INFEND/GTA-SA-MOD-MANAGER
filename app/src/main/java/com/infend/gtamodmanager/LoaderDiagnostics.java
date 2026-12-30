@@ -9,6 +9,13 @@ final class LoaderDiagnostics {
    try(RandomAccessFile f=new RandomAccessFile(path.toFile(),"r")){int n=(int)Math.min(f.length(),max);byte[] b=new byte[n];f.seek(f.length()-n);f.readFully(b);return new String(b,StandardCharsets.UTF_8);}
  }
  static String report(ModEngine e,Path storage,String nativeDir,String version,String abi)throws IOException{
+   if(e.aml!=null){
+     GamePaths g=e.aml.g;StringBuilder out=new StringBuilder("GTA: "+version+"\nABI: "+abi+"\nРежим: AML 2.10\n");
+     for(Path p:new Path[]{g.files,g.mods,g.configs,g.cleo,g.obb,g.files.resolve("models"),g.files.resolve("texdb"),g.files.resolve("data"),g.files.resolve("PanMods"),g.files.resolve("f92plugins")})out.append(GamePaths.directory(p)?"✓ ":"○ ").append(p).append('\n');
+     out.append("Управляемых активных: ").append(e.list(false).size()).append("\nОтключённых: ").append(e.list(true).size()).append("\nВнешних AML/CLEO: ").append(new AmlExternal(e).list().size());
+     for(Path p:new Path[]{g.files.resolve("fastman92limitAdjuster.log"),g.root.resolve("aml.log"),g.configs.resolve("ModLoaderCore.ini")}){String data=tail(p,8192);if(!data.isEmpty())out.append("\n\n").append(p.getFileName()).append("\n").append(data);}
+     return out.append("\n\nНаличие каталога не гарантирует загрузку мода.").toString();
+   }
    StringBuilder b=new StringBuilder("GTA: "+version+"\nABI устройства: "+abi+"\nКаталог: "+e.mods+"\n");
    b.append("Mod Loader: каталог найден\nINI: ").append(Files.isRegularFile(e.mods.resolve("modloader.ini"),LinkOption.NOFOLLOW_LINKS)?"найден":"нет").append('\n');
    b.append("CLEO: ").append(Files.isDirectory(e.mods.resolve("CLEO"),LinkOption.NOFOLLOW_LINKS)?"каталог найден":"нет").append('\n');

@@ -28,12 +28,14 @@ final class ConflictGuard {
    catch(IOException ex){return false;}
  }
  static void moveState(ModEngine e,String name,boolean enable)throws IOException{
+   if(e.aml!=null){e.toggle(name,enable);return;}
    if(!switchable(name))throw new IOException("Служебный каталог нельзя перемещать: "+name);
    Path from=(enable?e.disabled:e.mods).resolve(name),to=(enable?e.mods:e.disabled).resolve(name);
    if(!Files.isDirectory(from,LinkOption.NOFOLLOW_LINKS)||Files.exists(to,LinkOption.NOFOLLOW_LINKS))throw new IOException("Папка отсутствует или конфликтует с другой копией: "+name);
    ModEngine.move(from,to);
  }
  static List<Hit> hits(ModEngine e,ModEngine.Plan incoming,String excluded)throws IOException{
+   if(e.aml!=null)return e.aml.hits(incoming,excluded);
    Map<String,Path> proposed=new HashMap<>();
    for(String file:incoming.files){
      String k=key(file);if(k==null)continue;
@@ -103,6 +105,7 @@ final class ConflictGuard {
    else if(rows.size()==200)rows.add("… дополнительные совпадения не показаны");
  }
  static Map<String,List<String>> audit(ModEngine e)throws IOException{
+   if(e.aml!=null)return e.aml.audit();
    Map<String,List<Resource>> byKey=new HashMap<>();int count=0;
    for(String mod:e.list(false)){
      if(mod.equalsIgnoreCase("CLEO"))continue;Path root=e.mods.resolve(mod);

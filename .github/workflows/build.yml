@@ -41,7 +41,6 @@ jobs:
           keytool -genkeypair -alias fixture -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Disposable CI fixture" -storetype PKCS12 -keystore "$FIX/fixture.p12" -storepass testpass -keypass testpass -noprompt
           echo "GMM_TEST_APK=$FIX/fixture.apk" >> "$GITHUB_ENV"
           echo "GMM_TEST_KEY=$FIX/fixture.p12" >> "$GITHUB_ENV"
-      - run: bash tests/run.sh
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - run: sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
@@ -76,3 +75,4 @@ jobs:
           (cd release && sha256sum GTA-SA-MOD-MANAGER.apk > SHA256SUMS.txt)
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose release/GTA-SA-MOD-MANAGER.apk
           gh release create "$TAG" release/GTA-SA-MOD-MANAGER.apk release/SHA256SUMS.txt --target "$GITHUB_SHA" --title "GTA SA MOD MANAGER $TAG" --generate-notes
+

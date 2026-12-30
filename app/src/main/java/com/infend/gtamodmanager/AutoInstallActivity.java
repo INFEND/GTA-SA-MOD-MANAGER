@@ -38,6 +38,9 @@ public final class AutoInstallActivity extends Activity {
  @Override public void onResume(){super.onResume();if(!busy&&body!=null)render();if(installPending&&getPackageManager().canRequestPackageInstalls()){installPending=false;installSystem();}}
  @Override public void onDestroy(){alive=false;rikka.shizuku.Shizuku.removeRequestPermissionResultListener(installPermission);BatchControl q=queue;if(q!=null)q.stop();CompletableFuture<ConflictGuard.Choice> waiting=pendingConflict;if(waiting!=null)waiting.complete(ConflictGuard.Choice.CANCEL);worker.shutdown();super.onDestroy();}
  @Override public void onBackPressed(){if(!busy)super.onBackPressed();}
+ GamePaths paths(){return new GamePaths(Environment.getExternalStorageDirectory().toPath());}
+ String gameVersion(){try{return getPackageManager().getPackageInfo(PKG,0).versionName;}catch(Exception e){return null;}}
+ boolean amlMode(){return paths().aml(gameVersion());}
  android.content.SharedPreferences prefs(){return getSharedPreferences(PREF,MODE_PRIVATE);}
  File remembered(){String path=prefs().getString("apk","");return path.isEmpty()?null:new File(path);}
  void label(String s,int size){GarageUi.append(body,size>17?GarageUi.heading(this,s):GarageUi.caption(this,s),7);}
@@ -62,7 +65,7 @@ public final class AutoInstallActivity extends Activity {
    shizuku.setOnCheckedChangeListener((v,checked)->prefs().edit().putBoolean("shizuku-install",checked).apply());
    if(f!=null){button("Установить подготовленный APK",this::installApk);button("Установить системным способом",this::installSystem);button("Восстановить отдельные ресурсы APK",this::recoveryMenu);button("Восстановить файлы внутри IMG",this::imgRecoveryMenu);}
    button("Ручная мастерская / откат",()->startActivity(new Intent(this,ApkWorkshopActivity.class).putExtra("apk",prefs().getString("apk",""))));
-   label("Выбирай только доверенные архивы. Перед импортом закрой GTA. ZIP/RAR/7Z до 8 уровней; без IMG ключ APK не требуется. В APK-мастерской подпись и резервная копия обязательны.",13);
+   label((amlMode()?"GTA 2.10 AML · "+paths().root+"\nCLEO: "+paths().cleo+"\n":"")+"Выбирай только доверенные архивы и ARM64 .so: они исполняют код в GTA. Закрой игру. APK и ключ не нужны для файлов с подтверждённым внешним путём.",13);
    if(!last.isEmpty()){label("Последний отчёт",19);LinearLayout report=GarageUi.card(this);report.addView(GarageUi.text(this,last,13,GarageUi.TEXT,false));GarageUi.append(body,report,8);button("Копировать отчёт",()->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("GMM",last)));}
  }
  LinearLayout operationPanel(){
@@ -171,7 +174,7 @@ public final class AutoInstallActivity extends Activity {
      StringBuilder msg=new StringBuilder("Совпадающие ресурсы с разным содержимым: "+hits.size()+"\n");
      Set<String> mods=new LinkedHashSet<>();for(ConflictGuard.Hit hit:hits){mods.add(hit.mod);}
      for(int i=0;i<Math.min(30,hits.size());i++)msg.append("\n• ").append(hits.get(i).text());
-     msg.append("\n\nОбъединить: оба мода активны, жёлтый индикатор покажет причину. Ресурсы не сливаются физически; результат зависит от приоритета загрузчика.");
+     msg.append(amlMode()?"\n\nОбъединить: оба пакета остаются включёнными, но общий файл берётся из последнего включённого пакета. Исходный файл резервируется.":"\n\nОбъединить: оба мода активны, жёлтый индикатор покажет причину. Результат зависит от приоритета загрузчика.");
      msg.append("\nОтключить другие: сохранить их папки в отключённых (").append(mods.size()).append(").");
      AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Конфликт модов").setMessage(msg.toString())
        .setPositiveButton("Объединить",(d,w)->answer.complete(ConflictGuard.Choice.MERGE))
@@ -188,8 +191,8 @@ public final class AutoInstallActivity extends Activity {
      AutoRouter.Result report=new AutoRouter.Result();File root=getExternalFilesDir(null);if(root==null)throw new IOException("Внешнее хранилище недоступно");
      boolean patched=false;report.line("Выбрано файлов: "+uris.size());
      try(BatchWorkspace workspace=BatchWorkspace.open(root.toPath())){Path work=workspace.work;if(workspace.cleaned>0)report.line("Очищено временных папок прошлых автоустановок: "+workspace.cleaned);
-       ModEngine engine=null;try{engine=new ModEngine(Environment.getExternalStorageDirectory().toPath().resolve("GTASA"));}catch(IOException ex){report.line("! Mod Loader недоступен: "+ex.getMessage());}
-       if(!direct&&engine==null)report.line("! Mod Loader отсутствует. Только IMG могут быть направлены в APK.");
+       ModEngine engine=null;try{engine=paths().engine(gameVersion());}catch(IOException ex){report.line("! Каталог GTA недоступен: "+ex.getMessage());}
+       if(!direct&&engine==null)report.line("! Каталог GTA отсутствует. Только подтверждённые ресурсы могут быть направлены в APK.");
        int index=0;queueProgress(0,uris.size());for(Uri uri:uris){
          if(!control.checkpoint()){report.line("Очередь остановлена; уже установленные моды сохранены.");break;}
          String name="Архив "+(++index);int start=report.installed.size();
@@ -197,6 +200,7 @@ public final class AutoInstallActivity extends Activity {
            name=display(uri);step("Архив "+index+"/"+uris.size()+" · "+((index-1)*100L/uris.size())+"% очереди\nРаспаковка: "+name);
            Path part=Files.createTempDirectory(work,"package-");List<RecursiveArchives.Item> items;
            try(InputStream in=openMod(uri)){if(in==null)throw new IOException("Нет доступа");items=RecursiveArchives.unpack(part,measured(in,uri),name);}
+           if(amlMode()&&"file".equals(uri.getScheme())&&!RecursiveArchives.FORMATS.contains(ModEngine.extension(name))&&items.size()==1){Path file=localFile(uri).toPath();Path library=paths().storage.resolve("Download/GTASAMODS");Path download=paths().storage.resolve("Download");Path base=file.startsWith(library)?library:file.startsWith(download)?download:null;if(base!=null){String rel=base.relativize(file).toString().replace('\\','/');items=List.of(new RecursiveArchives.Item(rel,items.get(0).file));}}
            if(engine!=null)AutoRouter.installLoader(engine,Environment.getExternalStorageDirectory().toPath(),name,items,direct,report,this::resolveConflict);
            else AutoRouter.withoutLoader(items,direct,report);
            report.line("Пакет "+index+": "+name);
@@ -204,7 +208,7 @@ public final class AutoInstallActivity extends Activity {
            // Loader-only data no longer needed. Retain APK candidates until final combined rewrite.
            Set<File> keep=new HashSet<>();for(var x:report.apk)keep.add(x.file);for(var x:items)if(!keep.contains(x.file))Files.deleteIfExists(x.file.toPath());
          }catch(Exception ex){report.skip(name+" · "+ex.getMessage());}
-         finally{queueProgress(index,uris.size());if(report.installed.size()>start)try{new InstallHistory(new File(getFilesDir(),"install-history").toPath()).save(name,new ArrayList<>(report.installed.subList(start,report.installed.size())));}catch(Exception ex){report.line("! Моды установлены, но запись истории не сохранена: "+ex.getMessage());}}
+         finally{queueProgress(index,uris.size());if(report.installed.size()>start)try{new InstallHistory(new File(getFilesDir(),amlMode()?"install-history-210":"install-history").toPath()).save(name,new ArrayList<>(report.installed.subList(start,report.installed.size())));}catch(Exception ex){report.line("! Моды установлены, но запись истории не сохранена: "+ex.getMessage());}}
        }
        if(!control.seal()){report.line("APK-этап отменён. Уже установленные компоненты сохранены.");for(var x:report.apk)report.line("Не установлен в APK: "+x.path);}
        else if(report.apk.isEmpty()){

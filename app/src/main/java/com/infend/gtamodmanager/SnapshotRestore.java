@@ -6,7 +6,7 @@ import java.util.*;
 import java.util.zip.*;
 /** Restore missing files only, never overwrites or removes existing game files. */
 final class SnapshotRestore {
- static final Set<String> ROOTS=Set.of("GTASA","Android-media-GTA");
+ static final Set<String> ROOTS=Set.of("GTASA","Android-media-GTA","AML210-data","AML210-cleo");
  static final Set<String> SKIP=Set.of("so","asi","dll","exe","apk","dex","jar","sh","bat","cmd","cs","csi","csa","lua","luac","cleo","scm","obb");
  static final class Plan {
    final Path stage;final Map<String,Path> roots;final List<String> files=new ArrayList<>(), skipped=new ArrayList<>();
@@ -27,7 +27,7 @@ final class SnapshotRestore {
    String low=name.toLowerCase(Locale.ROOT);
    String[] a=low.split("/",3);
    if(a.length<3&&a.length<2)return true;
-   return SKIP.contains(ModEngine.extension(low))||GameSnapshot.EXCLUDE.contains(a[1])||low.endsWith("/modloader.ini")||low.endsWith("/plugins.ini")||low.contains("/.data/")||low.contains("/gmm-cleo-managed/")||low.contains("/gmm-lua-managed/")||low.contains("/gmm-config-backups/")||low.contains("/gmm-profiles/")||low.contains("/gmm-trash/");
+   return (a[0].startsWith("aml210-")&&(a[1].startsWith("gmm-")||a[0].equals("aml210-cleo")||a[1].equals("configs")||a[1].equals("mods")))||SKIP.contains(ModEngine.extension(low))||GameSnapshot.EXCLUDE.contains(a[1])||low.endsWith("/modloader.ini")||low.endsWith("/plugins.ini")||low.contains("/.data/")||low.contains("/gmm-cleo-managed/")||low.contains("/gmm-lua-managed/")||low.contains("/gmm-config-backups/")||low.contains("/gmm-profiles/")||low.contains("/gmm-trash/");
  }
  static Plan analyze(Path staging,Map<String,Path> roots,InputStream input)throws IOException{
    Path stage=Files.createTempDirectory(staging,"snapshot-restore-");Plan p=new Plan(stage,Map.copyOf(roots));Set<String> seen=new HashSet<>();int count=0;

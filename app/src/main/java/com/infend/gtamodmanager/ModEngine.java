@@ -12,11 +12,15 @@ public final class ModEngine {
     static final String PREFIX = "GMM_";
     static final Set<String> BLOCKED = Set.of("asi","dll","exe","apk","bat","cmd","sh","jar","dex","so","cs","csi","csa","cleo","lua","luac","scm","img","obb","zip","rar","7z","pwn","js","py","ps1","vbs","msi","com");
     static final Set<String> SAFE = Set.of("dff","txd","png","col","ifp","ipl","ide","cfg","dat","fxt","gxt","fxp","rrr","ini","txt","wav","mp3");
-    final Path root, mods, staging, disabled;
+    final Path root, mods, staging, disabled; final AmlDeployment aml;
     public ModEngine(Path gtaRoot) throws IOException {
         root = gtaRoot.toRealPath(); mods = root.resolve("modloader");
         if (!Files.isDirectory(mods, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Папка modloader не найдена. Сначала запусти GTA с загрузчиком.");
-        staging = directory(root.resolve("GMM-staging")); disabled = directory(root.resolve("GMM-disabled"));
+        staging = directory(root.resolve("GMM-staging")); disabled = directory(root.resolve("GMM-disabled")); aml=null;
+    }
+    ModEngine(GamePaths g)throws IOException {
+        if(!g.ready())throw new IOException("Не найден каталог GTA 2.10: "+g.files);
+        root=g.root.toRealPath();mods=directory(root.resolve("GMM-active"));staging=directory(root.resolve("GMM-staging"));disabled=directory(root.resolve("GMM-disabled"));aml=new AmlDeployment(this,g);
     }
     static Path directory(Path p) throws IOException { Files.createDirectories(p); if (!Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Небезопасная папка: "+p); return p; }
     public static final class Plan {
@@ -64,26 +68,28 @@ public final class ModEngine {
     }
     void entry(Plan p,Set<String> seen,String original,InputStream in)throws IOException{
         if(archiveMetadata(original)){p.bytes+=drainMetadata(in,LIMIT-p.bytes);return;}
-        String rel=safePath(original);String low=rel.toLowerCase(Locale.ROOT);String ext=extension(rel);
+        String rel=safePath(original);if(aml!=null){String target=AmlRoutes.route(rel);if(target==null){p.blocked.add(rel+" (не найден точный путь AML; используй автоустановку/APK)");p.bytes+=drainMetadata(in,LIMIT-p.bytes);return;}rel=target;}String low=rel.toLowerCase(Locale.ROOT);String ext=extension(rel);
         if(!seen.add(low))throw new IOException("Повторяющийся путь: "+rel);
         boolean install=false;
         if(low.startsWith("android/")||low.contains("/android/data/")||low.contains("/android/obb/")||low.contains("/modloader/.data/")||low.endsWith("modloader.ini")||low.endsWith("plugins.ini"))p.blocked.add(rel+" (системный путь)");
-        else if(BLOCKED.contains(ext))p.blocked.add(rel+" (требует ручной проверки/портирования)");
+        else if(BLOCKED.contains(ext)&&aml==null)p.blocked.add(rel+" (требует ручной проверки/портирования)");
         else if(docs(rel))p.warnings.add(rel+" (документация пропущена)");
-        else if(!SAFE.contains(ext))p.blocked.add(rel+" (неизвестный формат)");
+        else if(aml==null&&!SAFE.contains(ext))p.blocked.add(rel+" (неизвестный формат)");
         else {install=true; if(Set.of("dat","cfg","ide","ipl","ini","txt","gxt","ifp","txd").contains(ext))p.warnings.add(rel+" (проверить версию/структуру в игре)");}
         Path out=p.dir.resolve(rel).normalize(); if(!out.startsWith(p.dir))throw new IOException("Выход из каталога");
         if(install)Files.createDirectories(out.getParent());
         try(OutputStream o=install?Files.newOutputStream(out,StandardOpenOption.CREATE_NEW):new OutputStream(){public void write(int b){} public void write(byte[] b,int off,int len){}}){
             byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1){p.bytes+=n;if(p.bytes>LIMIT)throw new IOException("Лимит распаковки 1 ГиБ");o.write(buf,0,n);}
         }
-        if(install){p.files.add(rel);if(ext.equals("txd"))p.warnings.add(rel+" (PC TXD: преобразование выполняет std.stream; совместимость не гарантирована)");}
+        if(install){if(aml!=null)AmlRoutes.validateContent(rel,out);p.files.add(rel);if(aml==null&&ext.equals("txd"))p.warnings.add(rel+" (PC TXD: преобразование выполняет std.stream; совместимость не гарантирована)");}
     }
     void findConflicts(Plan p)throws IOException{
+        if(aml!=null){for(ConflictGuard.Hit hit:aml.hits(p,null))p.conflicts.add(hit.text());return;}
         Set<String> names=new HashSet<>();for(String file:p.files){String n=Paths.get(file).getFileName().toString().toLowerCase(Locale.ROOT);if(!names.add(n))p.conflicts.add("Повтор имени внутри архива: "+file);}
         try(var paths=Files.walk(mods)){Iterator<Path> it=paths.iterator();while(it.hasNext()){Path x=it.next();Path r=mods.relativize(x);if(r.getNameCount()<2||r.getName(0).toString().startsWith("."))continue;if(Files.isRegularFile(x,LinkOption.NOFOLLOW_LINKS)&&names.contains(x.getFileName().toString().toLowerCase(Locale.ROOT)))p.conflicts.add(r.toString());}}
     }
     public String conflictAudit()throws IOException{
+        if(aml!=null){Map<String,List<String>> m=aml.audit();StringBuilder r=new StringBuilder("Пакетов с конфликтами/изменениями: "+m.size()+"\n");for(var x:m.entrySet())r.append(x.getKey()).append("\n").append(String.join("\n",x.getValue())).append("\n");return r.toString();}
         Map<String,List<String>> map=new TreeMap<>();int count=0;
         try(var paths=Files.walk(mods)){for(Path x:(Iterable<Path>)paths::iterator){Path rel=mods.relativize(x);if(rel.getNameCount()<2||rel.getName(0).toString().startsWith(".")||rel.getName(0).toString().equalsIgnoreCase("CLEO")||!Files.isRegularFile(x,LinkOption.NOFOLLOW_LINKS))continue;
           if(++count>100000)throw new IOException("Лимит проверки 100000 файлов");
@@ -100,15 +106,15 @@ public final class ModEngine {
     }
     public String install(Plan p)throws IOException{
         if(!p.canInstall()||!p.dir.getParent().equals(staging)||!Files.isDirectory(p.dir,LinkOption.NOFOLLOW_LINKS))throw new IOException("Установка заблокирована");
-        String id=PREFIX+p.name+"_"+UUID.randomUUID().toString().substring(0,8);Path target=mods.resolve(id);move(p.dir,target);return id;
+        String id=PREFIX+p.name+"_"+UUID.randomUUID().toString().substring(0,8);if(aml!=null){Path target=disabled.resolve(id);move(p.dir,target);try{aml.change(id,true);}catch(IOException e){if(!Files.exists(aml.journal,LinkOption.NOFOLLOW_LINKS))try{deleteTree(target);}catch(IOException cleanup){e.addSuppressed(cleanup);}throw e;}return id;}Path target=mods.resolve(id);move(p.dir,target);return id;
     }
     static void move(Path a,Path b)throws IOException{if(Files.exists(b,LinkOption.NOFOLLOW_LINKS))throw new IOException("Папка назначения уже существует");Files.move(a,b,StandardCopyOption.ATOMIC_MOVE);}
     public void discard(Plan p)throws IOException{if(p.dir.getParent().equals(staging))deleteTree(p.dir);}
     public List<String> list(boolean inactive)throws IOException{Path dir=inactive?disabled:mods;List<String> result=new ArrayList<>();try(var items=Files.list(dir)){items.filter(x->Files.isDirectory(x,LinkOption.NOFOLLOW_LINKS)&&!x.getFileName().toString().startsWith(".")).forEach(x->result.add(x.getFileName().toString()));}Collections.sort(result,String.CASE_INSENSITIVE_ORDER);return result;}
-    public void toggle(String name,boolean inactive)throws IOException{if(!name.startsWith(PREFIX)||!safePath(name).equals(name)||name.contains("/"))throw new IOException("Можно управлять только модами GMM");Path from=(inactive?disabled:mods).resolve(name),to=(inactive?mods:disabled).resolve(name);if(!Files.isDirectory(from,LinkOption.NOFOLLOW_LINKS))throw new IOException("Мод не найден");move(from,to);}
+    public void toggle(String name,boolean inactive)throws IOException{if(aml!=null){aml.change(name,inactive);return;}if(!name.startsWith(PREFIX)||!safePath(name).equals(name)||name.contains("/"))throw new IOException("Можно управлять только модами GMM");Path from=(inactive?disabled:mods).resolve(name),to=(inactive?mods:disabled).resolve(name);if(!Files.isDirectory(from,LinkOption.NOFOLLOW_LINKS))throw new IOException("Мод не найден");move(from,to);}
     public void remove(String name,boolean inactive)throws IOException{
         if(!name.startsWith(PREFIX)||!safePath(name).equals(name)||name.contains("/"))throw new IOException("Можно удалять только моды GMM");
-        Path p=(inactive?disabled:mods).resolve(name);
+        if(aml!=null&&!inactive){aml.change(name,false);inactive=true;}Path p=(inactive?disabled:mods).resolve(name);
         if(!Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS))throw new IOException("Мод не найден");
         move(p,directory(root.resolve("GMM-trash")).resolve(name+"_"+UUID.randomUUID()));
     }

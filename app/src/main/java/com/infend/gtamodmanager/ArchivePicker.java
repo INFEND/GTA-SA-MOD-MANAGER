@@ -40,7 +40,7 @@ final class ArchivePicker {
    long n=f.length();String size=n>=1024L*1024*1024?String.format(Locale.ROOT,"%.2f ГБ",n/1073741824.0):n>=1024L*1024?String.format(Locale.ROOT,"%.1f МБ",n/1048576.0):String.format(Locale.ROOT,"%.1f КБ",n/1024.0);
    return size+" · "+new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm",Locale.getDefault()).format(new Date(f.lastModified()))+" · "+ModEngine.extension(f.getName()).toUpperCase(Locale.ROOT);
  }
- static boolean supported(String name){String ext=ModEngine.extension(name);return RecursiveArchives.FORMATS.contains(ext)||ext.equals("img")||ModEngine.SAFE.contains(ext)||CleoManager.TYPES.contains(ext)||ext.equals("lua");}
+ static boolean supported(String name){String ext=ModEngine.extension(name);return RecursiveArchives.FORMATS.contains(ext)||ext.equals("so")||AmlRoutes.EXT.contains(ext)||ext.equals("img")||ModEngine.SAFE.contains(ext)||CleoManager.TYPES.contains(ext)||ext.equals("lua");}
  static boolean within(File root,File f)throws IOException{
    File base=root.getCanonicalFile(),target=f.getCanonicalFile();
    if(!target.toPath().startsWith(base.toPath())||Files.isSymbolicLink(f.toPath()))return false;
