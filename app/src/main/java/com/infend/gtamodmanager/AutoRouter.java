@@ -45,6 +45,10 @@ final class AutoRouter {
    String report(){return "Установлено компонентов: "+active+"\nПропущено/ошибок: "+skipped+"\n\n"+String.join("\n",lines);}
  }
  static void installLoader(ModEngine engine,Path storage,String title,List<RecursiveArchives.Item> items,boolean direct,Result result)throws IOException{
+   installLoader(engine,storage,title,items,direct,result,null);
+ }
+ static void installLoader(ModEngine engine,Path storage,String title,List<RecursiveArchives.Item> items,boolean direct,Result result,ConflictGuard.Resolver resolver)throws IOException{
+   List<RecursiveArchives.Item> scripts=new ArrayList<>(),apkPending=new ArrayList<>();
    Path stage=Files.createTempDirectory(engine.staging,"auto-");ModEngine.Plan plan=new ModEngine.Plan(stage,ModEngine.cleanName(title));
    Set<String> seen=new HashSet<>();
    try{
@@ -52,6 +56,23 @@ final class AutoRouter {
        String name=x.leaf(),ext=ModEngine.extension(name);
        if(docs(x)){continue;}
        if(forbidden(x.path)){result.skip(x.path+" · исполняемый или системный файл, только ручная установка");continue;}
+       if(CleoManager.TYPES.contains(ext)||ext.equals("lua")){scripts.add(x);continue;}
+       if(requiresApk(name,direct)){apkPending.add(x);continue;}
+       String path=loaderPath(x.path);if(path==null){result.skip(x.path+" · нет поддерживаемого пути Mod Loader; APK не затрагивается");continue;}
+       if(!seen.add(path.toLowerCase(Locale.ROOT))){result.skip(x.path+" · конфликт внутри пакета: "+path);continue;}
+       try{if(x.file.length()==0)throw new IOException("пустой файл");ModBackup.validateFile(path);
+         if(ImgEditor.supported(name))ImgEditor.validate(x.file,name);
+         Path target=stage.resolve(path);Files.createDirectories(target.getParent());Files.copy(x.file.toPath(),target);plan.files.add(path);
+       }catch(Exception e){result.skip(x.path+" · "+e.getMessage());}
+     }
+     if(!plan.files.isEmpty()){
+       engine.findConflicts(plan);for(String conflict:plan.conflicts)result.line("! Совпадение в Mod Loader: "+conflict);
+       AutoVersions.Outcome outcome=new AutoVersions(engine).install(title,plan,resolver);
+       if(outcome.changed){result.installed.add(new InstallHistory.Item("mod",outcome.id));result.ok("Mod Loader / "+outcome.id+" ("+plan.files.size()+" файлов, включён)");}
+       result.line("• "+outcome.note);
+     }
+     result.apk.addAll(apkPending);
+     for(RecursiveArchives.Item x:scripts){String name=x.leaf(),ext=ModEngine.extension(name);
        if(CleoManager.TYPES.contains(ext)){
          try{CleoManager c=new CleoManager(engine.root);Path copy=CleoManager.existing(c.saved,name);
            if(copy!=null&&copy.getFileName().toString().equals(name)&&Arrays.equals(CleoManager.digest(copy),CleoManager.digest(x.file.toPath()))){int state=c.state(name);if(state==1){result.line("• CLEO уже установлен: "+name);continue;}if(state==0)c.enable(name);else throw new IOException("Скрипт изменён извне");}
@@ -62,19 +83,6 @@ final class AutoRouter {
            if(copy!=null&&copy.getFileName().toString().equals(name)&&Arrays.equals(CleoManager.digest(copy),CleoManager.digest(x.file.toPath()))){int state=l.state(name);if(state==1){result.line("• Lua уже установлен: "+name);continue;}if(state==0)l.enable(name);else throw new IOException("Скрипт изменён извне");}
            else try(InputStream in=new FileInputStream(x.file)){l.add(name,in);}result.installed.add(new InstallHistory.Item("lua",name));result.ok("Lua / "+name);}catch(Exception e){result.skip(name+" · "+e.getMessage());}continue;
        }
-       if(requiresApk(name,direct)){result.apk.add(x);continue;}
-       String path=loaderPath(x.path);if(path==null){result.skip(x.path+" · нет поддерживаемого пути Mod Loader; APK не затрагивается");continue;}
-       if(!seen.add(path.toLowerCase(Locale.ROOT))){result.skip(x.path+" · конфликт внутри пакета: "+path);continue;}
-       try{if(x.file.length()==0)throw new IOException("пустой файл");ModBackup.validateFile(path);
-         if(ImgEditor.supported(name))ImgEditor.validate(x.file,name);
-         Path target=stage.resolve(path);Files.createDirectories(target.getParent());Files.copy(x.file.toPath(),target);plan.files.add(path);
-       }catch(Exception e){result.skip(x.path+" · "+e.getMessage());}
-     }
-     if(!plan.files.isEmpty()){
-       engine.findConflicts(plan);for(String conflict:plan.conflicts)result.line("! Совпадение в Mod Loader: "+conflict);
-       AutoVersions.Outcome outcome=new AutoVersions(engine).install(title,plan);
-       if(outcome.changed){result.installed.add(new InstallHistory.Item("mod",outcome.id));result.ok("Mod Loader / "+outcome.id+" ("+plan.files.size()+" файлов, включён)");}
-       result.line("• "+outcome.note);
      }
    }finally{ModEngine.deleteTree(stage);}
  }

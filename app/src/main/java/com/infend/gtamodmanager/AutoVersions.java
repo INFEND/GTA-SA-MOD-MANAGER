@@ -40,7 +40,24 @@ final class AutoVersions {
    final String id,previous;final boolean changed;final String note;
    Outcome(String id,String previous,boolean changed,String note){this.id=id;this.previous=previous;this.changed=changed;this.note=note;}
  }
- Outcome install(String title,ModEngine.Plan plan)throws IOException{
+ Outcome install(String title,ModEngine.Plan plan)throws IOException{return install(title,plan,null);}
+ Outcome install(String title,ModEngine.Plan plan,ConflictGuard.Resolver resolver)throws IOException{
+   String hash=digest(plan.dir);Path rec=record(title);Entry old=read(rec);
+   if(old!=null&&Files.isDirectory(e.mods.resolve(old.id),LinkOption.NOFOLLOW_LINKS)&&old.hash.equals(hash))return installInternal(title,plan);
+   String excluded=null;
+   if(old!=null&&(Files.isDirectory(e.mods.resolve(old.id),LinkOption.NOFOLLOW_LINKS)||Files.isDirectory(e.disabled.resolve(old.id),LinkOption.NOFOLLOW_LINKS))){
+     Path previous=Files.isDirectory(e.mods.resolve(old.id),LinkOption.NOFOLLOW_LINKS)?e.mods.resolve(old.id):e.disabled.resolve(old.id);
+     if(!old.hash.equals(digest(previous)))throw new IOException("Предыдущая версия изменена вручную: "+old.id);
+     excluded=old.id;
+   }
+   try(ConflictGuard.Decision d=ConflictGuard.decide(e,plan,excluded,resolver)){
+     Outcome outcome=installInternal(title,plan);d.commit();
+     String note=outcome.note;
+     if(!d.disabled.isEmpty())note+="\nОтключены конфликтующие моды: "+String.join(", ",d.disabled);
+     return new Outcome(outcome.id,outcome.previous,outcome.changed,note);
+   }
+ }
+ private Outcome installInternal(String title,ModEngine.Plan plan)throws IOException{
    String hash=digest(plan.dir);Path rec=record(title);Entry old=read(rec);
    if(old!=null){
      Path active=e.mods.resolve(old.id),off=e.disabled.resolve(old.id);
@@ -50,11 +67,10 @@ final class AutoVersions {
        Path previous=a?active:off;
        if(!old.hash.equals(digest(previous)))throw new IOException("Предыдущая версия изменена вручную. Автообновление отменено: "+old.id);
        if(old.hash.equals(hash)){
-         if(b){ConflictGuard.check(e,plan,old.id);e.toggle(old.id,true);}
+         if(b)e.toggle(old.id,true);
          return new Outcome(old.id,null,b,b?"Уже установленный мод включён":"Точная копия уже установлена; дубликат не создан");
        }
        // Update only the previously tracked package. Install new first, then retire old.
-       ConflictGuard.check(e,plan,old.id);
        String id=e.install(plan);boolean retired=false;
        try{
          if(a){e.toggle(old.id,false);retired=true;}
@@ -67,7 +83,6 @@ final class AutoVersions {
        return new Outcome(id,old.id,true,"Обновлён пакет; предыдущая версия сохранена отключённой: "+old.id);
      }
    }
-   ConflictGuard.check(e,plan,null);
    String id=e.install(plan);
    try{save(rec,id,hash);}catch(IOException|RuntimeException ex){try{e.remove(id,false);}catch(IOException rollback){ex.addSuppressed(rollback);}throw ex;}
    return new Outcome(id,null,true,"Новый пакет");

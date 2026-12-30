@@ -20,6 +20,7 @@ public final class AutoInstallActivity extends Activity {
  static final int PICK=401,KEY=402;
  static final String PREF="auto-apk-workshop";
  final ExecutorService worker=Executors.newSingleThreadExecutor();
+ volatile CompletableFuture<ConflictGuard.Choice> pendingConflict;
  boolean busy,alive=true,direct,installPending,chooseOnStart;LinearLayout body;ProgressDialog progress;String last="";int accent=0xff72e0a0;
  @Override public void onCreate(Bundle saved){super.onCreate(saved);direct=getIntent().getBooleanExtra("direct",false);render();
    if(saved==null&&Environment.isExternalStorageManager()){
@@ -32,7 +33,7 @@ public final class AutoInstallActivity extends Activity {
    }
  }
  @Override public void onResume(){super.onResume();if(!busy&&body!=null)render();if(installPending&&getPackageManager().canRequestPackageInstalls()){installPending=false;installApk();}}
- @Override public void onDestroy(){alive=false;worker.shutdown();super.onDestroy();}
+ @Override public void onDestroy(){alive=false;CompletableFuture<ConflictGuard.Choice> waiting=pendingConflict;if(waiting!=null)waiting.complete(ConflictGuard.Choice.CANCEL);worker.shutdown();super.onDestroy();}
  @Override public void onBackPressed(){if(!busy)super.onBackPressed();}
  android.content.SharedPreferences prefs(){return getSharedPreferences(PREF,MODE_PRIVATE);}
  File remembered(){String path=prefs().getString("apk","");return path.isEmpty()?null:new File(path);}
@@ -102,6 +103,24 @@ public final class AutoInstallActivity extends Activity {
    return file;
  }
  InputStream openMod(Uri uri)throws IOException{return "file".equals(uri.getScheme())?new FileInputStream(localFile(uri)):getContentResolver().openInputStream(uri);}
+ ConflictGuard.Choice resolveConflict(List<ConflictGuard.Hit> hits)throws IOException{
+   CompletableFuture<ConflictGuard.Choice> answer=new CompletableFuture<>();pendingConflict=answer;
+   runOnUiThread(()->{
+     if(!alive||isFinishing()){answer.complete(ConflictGuard.Choice.CANCEL);return;}
+     StringBuilder msg=new StringBuilder("Совпадающие ресурсы с разным содержимым: "+hits.size()+"\n");
+     Set<String> mods=new LinkedHashSet<>();for(ConflictGuard.Hit hit:hits){mods.add(hit.mod);}
+     for(int i=0;i<Math.min(30,hits.size());i++)msg.append("\n• ").append(hits.get(i).text());
+     msg.append("\n\nОбъединить: оба мода активны, жёлтый индикатор покажет причину. Ресурсы не сливаются физически; результат зависит от приоритета загрузчика.");
+     msg.append("\nОтключить другие: сохранить их папки в отключённых (").append(mods.size()).append(").");
+     AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Конфликт модов").setMessage(msg.toString())
+       .setPositiveButton("Объединить",(d,w)->answer.complete(ConflictGuard.Choice.MERGE))
+       .setNeutralButton("Отключить другие",(d,w)->answer.complete(ConflictGuard.Choice.DISABLE))
+       .setNegativeButton("Отмена",(d,w)->answer.complete(ConflictGuard.Choice.CANCEL)).create();
+     dialog.setOnDismissListener(d->answer.complete(ConflictGuard.Choice.CANCEL));dialog.show();
+     if(mods.stream().anyMatch(n->!ConflictGuard.switchable(n)))dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+   });
+   try{return answer.get();}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("Установка прервана",e);}catch(ExecutionException e){throw new IOException("Ошибка выбора конфликта",e);}finally{pendingConflict=null;}
+ }
  void process(List<Uri> uris){
    job("Автоматическая установка",()->{
      AutoRouter.Result report=new AutoRouter.Result();File root=getExternalFilesDir(null);if(root==null)throw new IOException("Внешнее хранилище недоступно");
@@ -115,7 +134,7 @@ public final class AutoInstallActivity extends Activity {
            name=display(uri);step("Архив "+index+"/"+uris.size()+" · "+((index-1)*100L/uris.size())+"% очереди\nРаспаковка: "+name);
            Path part=Files.createTempDirectory(work,"package-");List<RecursiveArchives.Item> items;
            try(InputStream in=openMod(uri)){if(in==null)throw new IOException("Нет доступа");items=RecursiveArchives.unpack(part,in,name);}
-           if(engine!=null)AutoRouter.installLoader(engine,Environment.getExternalStorageDirectory().toPath(),name,items,direct,report);
+           if(engine!=null)AutoRouter.installLoader(engine,Environment.getExternalStorageDirectory().toPath(),name,items,direct,report,this::resolveConflict);
            else AutoRouter.withoutLoader(items,direct,report);
            report.line("Пакет "+index+": "+name);
            // Loader-only data no longer needed. Retain APK candidates until final combined rewrite.

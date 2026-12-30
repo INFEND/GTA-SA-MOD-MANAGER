@@ -63,19 +63,27 @@ public final class MainActivity extends Activity {
         }else if(page==1){
             title("Модификации");
             if(!ready){label("Сначала настрой доступ и Mod Loader на главной.");return;}
-            label("Все моды · активные и отключённые");
+            label("Все моды · активные и отключённые\nНажатие: включить/отключить · Удержание: информация");
             CheckBox managed=new CheckBox(this);managed.setText("Только моды менеджера");managed.setChecked(onlyManaged);add(managed);
             EditText search=new EditText(this);search.setSingleLine(true);search.setHint("Поиск по имени мода");search.setText(modQuery);add(search);
             LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);add(list);
-            final List<String> names=new ArrayList<>();final List<Boolean> states=new ArrayList<>();
+            final List<String> names=new ArrayList<>();final List<Boolean> states=new ArrayList<>();final Map<String,List<String>> conflicts=new HashMap<>();
             Runnable refresh=()->{if(!alive||!list.isAttachedToWindow())return;list.removeAllViews();String q=modQuery.trim().toLowerCase(Locale.ROOT);int count=0;
                 for(int idx=0;idx<names.size();idx++){String n=names.get(idx);final boolean state=states.get(idx);boolean own=n.startsWith(ModEngine.PREFIX);if((onlyManaged&&!own)||!n.toLowerCase(Locale.ROOT).contains(q))continue;count++;
-                    if(count>250)continue;TextView v=text(n+"\n"+(own?(state?"Отключён":"Активен"):"Внешний каталог"),14,own?accent:Color.WHITE);v.setPadding(dp(12),dp(10),dp(12),dp(10));v.setBackground(bg(0xff0c0c0c,0xff242424));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(4);list.addView(v,lp);if(own){v.setFocusable(true);v.setOnClickListener(w->{if(!busy)modMenu(n,state);});}}
+                    if(count>250)continue;
+                    boolean allowed=ConflictGuard.switchable(n);List<String> reasons=state?null:conflicts.get(n);
+                    LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);row.setBackground(bg(0xff0c0c0c,state?0xff242424:0xff35483d));
+                    TextView v=text(n+"\n"+(state?"○ Отключён":"● Активен")+(own?"":" · Внешний каталог"),14,state?0xff888888:accent);v.setPadding(dp(12),dp(10),dp(8),dp(10));row.addView(v,new LinearLayout.LayoutParams(0,-2,1));
+                    if(allowed){v.setFocusable(true);v.setOnClickListener(w->{if(!busy)quickToggle(n,state);});v.setOnLongClickListener(w->{if(!busy)modMenu(n,state);return true;});row.setOnClickListener(w->{if(!busy)quickToggle(n,state);});row.setOnLongClickListener(w->{if(!busy)modMenu(n,state);return true;});}
+                    if(reasons!=null&&!reasons.isEmpty()){TextView warning=text("!",23,0xffffc107);warning.setTypeface(null,Typeface.BOLD);warning.setGravity(Gravity.CENTER);warning.setContentDescription("Конфликт мода "+n);warning.setPadding(dp(8),dp(6),dp(8),dp(6));row.addView(warning,new LinearLayout.LayoutParams(dp(48),dp(48)));warning.setClickable(true);warning.setFocusable(true);warning.setOnClickListener(w->new AlertDialog.Builder(this).setTitle("Конфликт · "+n).setMessage("Совпадающие целевые ресурсы с разным содержимым:\n\n"+String.join("\n",reasons)+"\n\nОба мода могут быть активны. Фактический результат зависит от загрузчика и приоритета.").setPositiveButton("Закрыть",null).show());}
+                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(4);list.addView(row,lp);
+                }
                 if(count==0)list.addView(text("Нет совпадений",14,0xff888888));else if(count>250)list.addView(text("Показано 250 из "+count+"; уточни поиск.",13,0xff888888));
             };
             search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){modQuery=s.toString();refresh.run();}public void afterTextChanged(android.text.Editable e){}});
             managed.setOnCheckedChangeListener((b,v)->{onlyManaged=v;refresh.run();});
-            worker.execute(()->{try{ModEngine e=engine();List<String> active=e.list(false),off=e.list(true);ui.post(()->{if(alive&&list.isAttachedToWindow()){names.clear();states.clear();for(String n:active){names.add(n);states.add(false);}for(String n:off){names.add(n);states.add(true);}refresh.run();}});}catch(Exception ex){ui.post(()->{if(alive&&list.isAttachedToWindow())list.addView(text(message(ex),13,Color.WHITE));});}});
+            worker.execute(()->{try{ModEngine e=engine();List<String> active=e.list(false),off=e.list(true);Map<String,List<String>> found=new HashMap<>();String auditError=null;try{found.putAll(ConflictGuard.audit(e));}catch(Exception ex){auditError=message(ex);}final String error=auditError;
+                ui.post(()->{if(alive&&list.isAttachedToWindow()){names.clear();states.clear();conflicts.clear();conflicts.putAll(found);for(String n:active){names.add(n);states.add(false);}for(String n:off){names.add(n);states.add(true);}refresh.run();if(error!=null)list.addView(text("Аудит конфликтов не завершён: "+error,13,0xffffc107));}});}catch(Exception ex){ui.post(()->{if(alive&&list.isAttachedToWindow())list.addView(text(message(ex),13,Color.WHITE));});}});
             button("Обновить список",this::render);button("Массовое управление",this::bulkMods);button("История автоустановок",this::installHistory);button("Корзина модов",this::trash);button("Приоритеты Mod Loader",this::priorityMenu);button("Аудит конфликтов",()->run("Проверка модов",()->engine().conflictAudit()));button("Безопасный режим · все компоненты GMM",this::safeModeMenu);
             title("Скрипты");button("Управление CLEO",this::cleoList);button("Управление Lua",this::luaList);
         }else if(page==2){
@@ -320,11 +328,20 @@ public final class MainActivity extends Activity {
     private void configRecovery(){
         busy=true;worker.execute(()->{try{List<String> names=new ModPriority(engine()).backups();ui.post(()->{if(!alive)return;busy=false;if(names.isEmpty()){alert("Нет резервных копий INI");return;}new AlertDialog.Builder(this).setTitle("Копии modloader.ini").setItems(names.toArray(new String[0]),(d,w)->new AlertDialog.Builder(this).setTitle("Вернуть конфигурацию?").setMessage("Полностью закрой GTA. Текущая конфигурация сохранится в отдельной копии. Все изменения INI после выбранной копии будут отменены.").setNegativeButton("Отмена",null).setPositiveButton("Восстановить",(q,k)->run("Восстановление INI",()->new ModPriority(engine()).restore(names.get(w)))).show()).setNegativeButton("Закрыть",null).show();});}catch(Exception e){ui.post(()->{if(alive){busy=false;alert(message(e));}});}});
     }
+    private void quickToggle(String n,boolean off){
+        if(busy)return;busy=true;
+        worker.execute(()->{String result=null;try{ModEngine e=engine();if(off)NativeImport.checkActivation(e,e.disabled.resolve(n));ConflictGuard.moveState(e,n,off);}catch(Exception ex){result=message(ex);}
+            final String error=result;ui.post(()->{if(!alive)return;busy=false;render();if(error!=null)alert(error);else Toast.makeText(this,off?"Мод включён":"Мод отключён",Toast.LENGTH_SHORT).show();});});
+    }
     private void modMenu(String n,boolean state){
-        new AlertDialog.Builder(this).setTitle(n).setItems(new String[]{state?"Включить":"Отключить","Состав и размер","В корзину (обратимо)"},(d,w)->{if(w==0)confirmToggle(n,state);else if(w==1)run("Состав мода",()->modDetails(n,state));else new AlertDialog.Builder(this).setTitle("Переместить в корзину?").setMessage("Закрой GTA. Мод можно восстановить в отключённые.").setNegativeButton("Отмена",null).setPositiveButton("Переместить",(q,k)->run("Корзина",()->{engine().remove(n,state);return "Мод в корзине";})).show();}).show();
+        boolean own=n.startsWith(ModEngine.PREFIX);List<String> actions=new ArrayList<>();actions.add("Состав и размер");actions.add(state?"Включить":"Отключить");if(own)actions.add("В корзину (обратимо)");
+        new AlertDialog.Builder(this).setTitle(n).setItems(actions.toArray(new String[0]),(d,w)->{
+            if(w==0)run("Состав мода",()->modDetails(n,state));else if(w==1)quickToggle(n,state);
+            else new AlertDialog.Builder(this).setTitle("Переместить в корзину?").setMessage("Закрой GTA. Мод можно восстановить в отключённые.").setNegativeButton("Отмена",null).setPositiveButton("Переместить",(q,k)->run("Корзина",()->{engine().remove(n,state);return "Мод в корзине";})).show();
+        }).show();
     }
     private String modDetails(String n,boolean state)throws IOException{
-        ModEngine e=engine();ModBackup.id(n);Path p=(state?e.disabled:e.mods).resolve(n);if(!Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS))throw new IOException("Мод не найден");
+        ModEngine e=engine();if(!ConflictGuard.switchable(n))throw new IOException("Служебный каталог");Path p=(state?e.disabled:e.mods).resolve(n);if(!Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS))throw new IOException("Мод не найден");
         long bytes=0;int count=0;List<String> names=new ArrayList<>();try(var files=Files.walk(p)){for(Path x:(Iterable<Path>)files::iterator){if(!Files.isRegularFile(x,LinkOption.NOFOLLOW_LINKS))continue;if(++count>100000)throw new IOException("Лимит 100000 файлов");bytes+=Files.size(x);if(names.size()<100)names.add(p.relativize(x).toString());}}
         return n+"\n"+(state?"Отключён":"Активен")+"\nФайлов: "+count+"\nРазмер: "+formatBytes(bytes)+"\n\n"+String.join("\n",names)+(count>100?"\n… показано 100 файлов":"");
     }
