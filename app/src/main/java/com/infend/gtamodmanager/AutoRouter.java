@@ -135,7 +135,7 @@ final class AutoRouter {
  static void routeExternalImg(ModEngine e,ModEngine.Plan p,Set<String> seen,List<RecursiveArchives.Item> models,List<RecursiveArchives.Item> fallback,Result result)throws IOException{
    Path root=e.aml.g.files.resolve("models");Map<String,Map<String,File>> changes=new LinkedHashMap<>();Map<String,Path> imgs=new LinkedHashMap<>();Map<String,List<String>> targets=new HashMap<>();
    if(GamePaths.directory(root))try(var walk=Files.walk(root)){for(Path file:(Iterable<Path>)walk::iterator){
-     if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||!isImg(file.toString())||imgs.size()>=64)continue;
+     if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||ImgArchiveEditor.historyPath(root.relativize(file))||!isImg(file.toString())||imgs.size()>=64)continue;
      String rel="files/models/"+root.relativize(file).toString().replace('\\','/');
      if(seen.contains(rel.toLowerCase(Locale.ROOT)))continue;
      try{List<String> entries=ImgEditor.list(file.toFile());imgs.put(rel,file);for(String name:entries)targets.computeIfAbsent(name.toLowerCase(Locale.ROOT),k->new ArrayList<>()).add(rel+"/"+name);}catch(IOException ignored){}

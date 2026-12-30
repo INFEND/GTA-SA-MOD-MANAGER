@@ -45,6 +45,7 @@ public final class MainActivity extends Activity {
     private String version(){try{PackageInfo info=getPackageManager().getPackageInfo("com.rockstargames.gtasa",0);return info.versionName+" ("+info.getLongVersionCode()+")";}catch(Exception e){return "не обнаружена";}}
     private void go(int target){if(!busy){restoreModScroll=0;page=target;render();}}
     private void installMods(){startActivity(new Intent(this,AutoInstallActivity.class).putExtra("pick",true));}
+    private void imgEditor(){startActivity(new Intent(this,ImgArchiveActivity.class));}
     private void workshop(){startActivity(new Intent(this,AutoInstallActivity.class).putExtra("direct",true));}
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("page",page);b.putString("query",modQuery);b.putInt("category",modCategory);b.putInt("filter",modState);b.putBoolean("managed",onlyManaged);}
     @Override public void onBackPressed(){if(busy)return;if(page!=0)go(page==4?2:0);else super.onBackPressed();}
@@ -105,7 +106,7 @@ public final class MainActivity extends Activity {
             primary("Открыть библиотеку модов","folder",this::installMods);button("Автопоиск модов в Download",()->startActivity(new Intent(this,AutoInstallActivity.class).putExtra("scan",true)));button("Каталог и загрузки",()->go(4));title("Ручной импорт");if(!ready){label("Сначала запусти GTA и предоставь доступ к файлам.");return;}
             if(!amlMode())button("Ручной импорт с предпросмотром",()->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),MIXED_IMPORT);});
             button("Ручной импорт игровых файлов",this::pick);button("Импорт CLEO-файлов и архивов",this::pickCleo);button("Импорт Lua для MonetLoader",this::pickLua);
-            button(amlMode()?"Импорт / замена IMG":"Извлечь DFF/TXD из PC IMG",()->{if(amlMode())installMods();else chooseSpecial(false);});button("Импорт ARM64-плагина (отключён)",()->chooseSpecial(true));button("Проверить .so / ASI / DLL",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),ELF_INSPECT));
+            button("IMG-редактор · массовая замена и откат",this::imgEditor);button(amlMode()?"Импорт IMG как мод":"Извлечь DFF/TXD из PC IMG",()->{if(amlMode())installMods();else chooseSpecial(false);});button("Импорт ARM64-плагина (отключён)",()->chooseSpecial(true));button("Проверить .so / ASI / DLL",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),ELF_INSPECT));
             label("RAR5, зашифрованные и многотомные архивы могут не поддерживаться. Нативный код требует проверки автора.");
         }else if(page==3){
             title("Профили и резервные копии");
@@ -153,6 +154,7 @@ public final class MainActivity extends Activity {
         card.addView(GarageUi.caption(this,path.isEmpty()?"Выбери копию APK в Download":(new File(path).isFile()?formatBytes(new File(path).length()):"Файл отсутствует")));
         card.addView(GarageUi.text(this,WorkshopVault.configured(this)?"●  Ключ сохранён локально":"○  Ключ не настроен",13,WorkshopVault.configured(this)?GarageUi.GREEN:GarageUi.WARN,true));add(card);
         primary("Открыть APK-мастерскую","apk",this::workshop);button("Ручное редактирование IMG / APK",()->startActivity(new Intent(this,ApkWorkshopActivity.class).putExtra("apk",path)));
+        primary("IMG-редактор · массовая замена и откат","archive",this::imgEditor);
         title("Копии и восстановление");button("APK-мастерская · откат и установка",this::workshop);button("Экспорт APK и split APK",()->exportGamePrompt(false));button(amlMode()?"Экспорт Android_unprotected и OBB":"Android/data и OBB через Shizuku",this::protectedExportConnect);button("Профили и резервные копии",()->go(3));
         label("Изменяется только выбранная копия APK. Проверка версии, подписи и резервная копия обязательны.");
     }

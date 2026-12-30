@@ -14,6 +14,7 @@ final class ArchivePicker {
  interface Done{void accept(List<Uri> uris);}
  final Activity activity;final Done done;final LinkedHashSet<File> selected=new LinkedHashSet<>();
  final File root,library;File current;final SharedPreferences prefs;int sort;boolean descending;String query="";
+ java.util.function.Predicate<String> accepted=ArchivePicker::supported; boolean single=false; String pickerTitle="Библиотека модов",actionLabel="Установить",folderKey="last-folder";
  static final String PREF="archive-picker";
  static final String[] SORT={"Дата изменения","Имя","Размер","Тип файла"};
  ArchivePicker(Activity a,Done d)throws IOException{this(a,d,false);}
@@ -24,6 +25,12 @@ final class ArchivePicker {
    File saved=new File(prefs.getString("last-folder",library.getAbsolutePath()));
    current=!forceLibrary&&saved.isDirectory()&&within(root,saved)?saved.getCanonicalFile():library;
    sort=Math.max(0,Math.min(3,prefs.getInt("sort",0)));descending=prefs.getBoolean("descending",sort==0);
+ }
+ ArchivePicker configure(String title,String action,boolean one,java.util.function.Predicate<String> filter,File initial,String key)throws IOException{
+   pickerTitle=title;actionLabel=action;single=one;accepted=filter;folderKey=key;
+   File saved=new File(prefs.getString(key,initial.getAbsolutePath()));
+   current=saved.isDirectory()&&within(root,saved)?saved.getCanonicalFile():initial.isDirectory()&&within(root,initial)?initial.getCanonicalFile():library;
+   return this;
  }
  static Comparator<File> order(int sort,boolean descending){
    Comparator<File> cmp;
@@ -50,8 +57,8 @@ final class ArchivePicker {
  void show(){
    if(activity.isFinishing()||activity.isDestroyed())return;
    try{
-     prefs.edit().putString("last-folder",current.getAbsolutePath()).putInt("sort",sort).putBoolean("descending",descending).apply();
-     File[] entries=current.listFiles(f->{try{return within(root,f)&&!f.getName().startsWith(".")&&(f.isDirectory()||f.isFile()&&supported(f.getName()));}catch(IOException e){return false;}});
+     prefs.edit().putString(folderKey,current.getAbsolutePath()).putInt("sort",sort).putBoolean("descending",descending).apply();
+     File[] entries=current.listFiles(f->{try{return within(root,f)&&!f.getName().startsWith(".")&&(f.isDirectory()||f.isFile()&&accepted.test(f.getName()));}catch(IOException e){return false;}});
      List<File> dirs=new ArrayList<>(),files=new ArrayList<>();
      if(entries!=null)for(File f:entries){if(f.isDirectory())dirs.add(f);else files.add(f.getCanonicalFile());}
      Comparator<File> order=order(sort,descending);dirs.sort(order);files.sort(order);
@@ -60,7 +67,7 @@ final class ArchivePicker {
      dialog.setContentView(layout);
      Window window=dialog.getWindow();if(window!=null){window.setLayout(-1,-1);window.setStatusBarColor(Color.BLACK);window.setNavigationBarColor(Color.BLACK);window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);}
      layout.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets in=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());v.setPadding(in.left,in.top,in.right,in.bottom);return i;});
-     layout.addView(GarageUi.toolbar(activity,"Библиотека модов","Download / GTASAMODS",accent,dialog::dismiss,"back",null,"",""));
+     layout.addView(GarageUi.toolbar(activity,pickerTitle,"",accent,dialog::dismiss,"back",null,"",""));
      LinearLayout controls=GarageUi.column(activity);controls.setPadding(GarageUi.dp(activity,16),0,GarageUi.dp(activity,16),GarageUi.dp(activity,8));layout.addView(controls);
      TextView path=GarageUi.caption(activity,current.equals(root)?"/storage/emulated/0":"/"+root.toPath().relativize(current.toPath()).toString());path.setMaxLines(2);path.setEllipsize(android.text.TextUtils.TruncateAt.START);GarageUi.append(controls,path,6);
      LinearLayout folders=GarageUi.row(activity);
@@ -86,12 +93,12 @@ final class ArchivePicker {
      };
      TextView empty=GarageUi.caption(activity,"Нет подходящих файлов в этой папке");empty.setGravity(Gravity.CENTER);FrameLayout listBox=new FrameLayout(activity);listBox.addView(list,new FrameLayout.LayoutParams(-1,-1));listBox.addView(empty,new FrameLayout.LayoutParams(-1,-1));layout.addView(listBox,new LinearLayout.LayoutParams(-1,0,1));list.setAdapter(adapter);
      LinearLayout bottom=GarageUi.column(activity);bottom.setPadding(GarageUi.dp(activity,16),GarageUi.dp(activity,8),GarageUi.dp(activity,16),GarageUi.dp(activity,12));bottom.setBackground(GarageUi.shape(activity,0xff090a0b,GarageUi.BORDER,0));layout.addView(bottom);
-     TextView install=GarageUi.action(activity,"Установить","download",accent,true,()->{if(selected.isEmpty())return;List<Uri> uris=new ArrayList<>();for(File f:selected)uris.add(Uri.fromFile(f));dialog.dismiss();done.accept(uris);});
-     Runnable update=()->{info.setText("Папок: "+dirs.size()+"  ·  Файлов: "+files.size()+"  ·  Выбрано: "+selected.size());install.setText("Установить"+(selected.isEmpty()?"":" · "+selected.size()));install.setEnabled(!selected.isEmpty());install.setAlpha(selected.isEmpty()?.45f:1f);adapter.notifyDataSetChanged();empty.setVisibility(visible.isEmpty()?View.VISIBLE:View.GONE);};
+     TextView install=GarageUi.action(activity,actionLabel,"download",accent,true,()->{if(selected.isEmpty())return;List<Uri> uris=new ArrayList<>();for(File f:selected)uris.add(Uri.fromFile(f));dialog.dismiss();done.accept(uris);});
+     Runnable update=()->{info.setText("Папок: "+dirs.size()+"  ·  Файлов: "+files.size()+"  ·  Выбрано: "+selected.size());install.setText(actionLabel+(selected.isEmpty()?"":" · "+selected.size()));install.setEnabled(!selected.isEmpty());install.setAlpha(selected.isEmpty()?.45f:1f);adapter.notifyDataSetChanged();empty.setVisibility(visible.isEmpty()?View.VISIBLE:View.GONE);};
      Runnable filter=()->{visible.clear();String q=query.trim().toLowerCase(Locale.ROOT);for(File f:dirs)if(f.getName().toLowerCase(Locale.ROOT).contains(q))visible.add(f);for(File f:files)if(f.getName().toLowerCase(Locale.ROOT).contains(q))visible.add(f);update.run();};
      search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){query=s.toString();filter.run();}public void afterTextChanged(android.text.Editable e){}});
-     list.setOnItemClickListener((parent,view,position,id)->{File f=visible.get(position);if(f.isDirectory()){dialog.dismiss();current=f;query="";show();}else{if(!selected.remove(f))selected.add(f);update.run();}});
-     LinearLayout actions=GarageUi.row(activity);TextView all=GarageUi.chip(activity,"Все в папке",accent,false,()->{selected.addAll(files);update.run();});TextView none=GarageUi.chip(activity,"Снять все",accent,false,()->{selected.clear();update.run();});actions.addView(all,new LinearLayout.LayoutParams(0,-2,1));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=GarageUi.dp(activity,6);actions.addView(none,p);GarageUi.append(bottom,actions,8);GarageUi.append(bottom,install,0);
+     list.setOnItemClickListener((parent,view,position,id)->{File f=visible.get(position);if(f.isDirectory()){dialog.dismiss();current=f;query="";show();}else{if(!selected.remove(f)){if(single)selected.clear();selected.add(f);}update.run();}});
+     LinearLayout actions=GarageUi.row(activity);TextView all=GarageUi.chip(activity,"Все в папке",accent,false,()->{selected.addAll(files);update.run();});TextView none=GarageUi.chip(activity,"Снять все",accent,false,()->{selected.clear();update.run();});actions.addView(all,new LinearLayout.LayoutParams(0,-2,1));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=GarageUi.dp(activity,6);actions.addView(none,p);if(!single)GarageUi.append(bottom,actions,8);GarageUi.append(bottom,install,0);
      filter.run();layout.setFocusableInTouchMode(true);layout.requestFocus();dialog.show();if(window!=null)window.setLayout(-1,-1);layout.requestApplyInsets();
    }catch(Exception e){Toast.makeText(activity,"Не удалось открыть папку: "+e.getMessage(),Toast.LENGTH_LONG).show();}
  }

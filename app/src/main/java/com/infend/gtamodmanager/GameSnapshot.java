@@ -17,7 +17,7 @@ final class GameSnapshot {
      if(!Files.isDirectory(base,LinkOption.NOFOLLOW_LINKS)||!base.toRealPath().equals(base.toAbsolutePath().normalize()))throw new IOException("Небезопасный каталог: "+base);
      try(var paths=Files.walk(base)){for(Path p:(Iterable<Path>)paths::iterator){
        Path relative=base.relativize(p);if(relative.toString().isEmpty())continue;
-       if(EXCLUDE.contains(relative.getName(0).toString().toLowerCase(Locale.ROOT)))continue;
+       if(EXCLUDE.contains(relative.getName(0).toString().toLowerCase(Locale.ROOT))||ImgArchiveEditor.historyPath(relative))continue;
        if(Files.isSymbolicLink(p))throw new IOException("Символическая ссылка: "+p);
        if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS))continue;
        String path=root.getKey()+"/"+relative.toString().replace('\\','/');
