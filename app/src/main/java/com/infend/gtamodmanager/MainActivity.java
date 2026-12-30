@@ -57,38 +57,38 @@ public final class MainActivity extends Activity {
             title("Состояние игры");label("GTA SA: "+version()+"\nABI: "+String.join(", ",Build.SUPPORTED_ABIS)+"\n"+ROOT+"/modloader");
             if(!access()){label("Нужен доступ ко всем файлам для работы с GTASA.");button("Разрешить доступ",()->{try{startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception ex){startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));}});}
             else if(!ready)label("Mod Loader не найден. Проверь путь и запусти GTA хотя бы один раз.");
-            else {button("＋ Умный импорт архива",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),MIXED_IMPORT));button("Полная диагностика",this::diagnostics);button("Лог Mod Loader",this::log);button("Безопасный режим",this::safeModeMenu);}
+            else {button("＋ Автоустановка архивов",()->startActivity(new Intent(this,AutoInstallActivity.class).putExtra("pick",true)));button("Полная диагностика",this::diagnostics);button("Лог Mod Loader",this::log);button("Безопасный режим",this::safeModeMenu);}
             button("Открыть GTA SA",()->{Intent i=getPackageManager().getLaunchIntentForPackage("com.rockstargames.gtasa");if(i!=null)startActivity(i);else alert("GTA не найдена");});
             label("Закрой игру перед изменением модов. Совместимость файлов проверяется на устройстве.");
         }else if(page==1){
             title("Модификации");
             if(!ready){label("Сначала настрой доступ и Mod Loader на главной.");return;}
-            button(inactive?"Отключённые · показать активные":"Активные · показать отключённые",()->{inactive=!inactive;render();});
+            label("Все моды · активные и отключённые");
             CheckBox managed=new CheckBox(this);managed.setText("Только моды менеджера");managed.setChecked(onlyManaged);add(managed);
             EditText search=new EditText(this);search.setSingleLine(true);search.setHint("Поиск по имени мода");search.setText(modQuery);add(search);
-            LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);add(list);final boolean state=inactive;
-            final List<String> names=new ArrayList<>();
+            LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);add(list);
+            final List<String> names=new ArrayList<>();final List<Boolean> states=new ArrayList<>();
             Runnable refresh=()->{if(!alive||!list.isAttachedToWindow())return;list.removeAllViews();String q=modQuery.trim().toLowerCase(Locale.ROOT);int count=0;
-                for(String n:names){boolean own=n.startsWith(ModEngine.PREFIX);if((onlyManaged&&!own)||!n.toLowerCase(Locale.ROOT).contains(q))continue;count++;
+                for(int idx=0;idx<names.size();idx++){String n=names.get(idx);final boolean state=states.get(idx);boolean own=n.startsWith(ModEngine.PREFIX);if((onlyManaged&&!own)||!n.toLowerCase(Locale.ROOT).contains(q))continue;count++;
                     if(count>250)continue;TextView v=text(n+"\n"+(own?(state?"Отключён":"Активен"):"Внешний каталог"),14,own?accent:Color.WHITE);v.setPadding(dp(12),dp(10),dp(12),dp(10));v.setBackground(bg(0xff0c0c0c,0xff242424));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(4);list.addView(v,lp);if(own){v.setFocusable(true);v.setOnClickListener(w->{if(!busy)modMenu(n,state);});}}
                 if(count==0)list.addView(text("Нет совпадений",14,0xff888888));else if(count>250)list.addView(text("Показано 250 из "+count+"; уточни поиск.",13,0xff888888));
             };
             search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){modQuery=s.toString();refresh.run();}public void afterTextChanged(android.text.Editable e){}});
             managed.setOnCheckedChangeListener((b,v)->{onlyManaged=v;refresh.run();});
-            worker.execute(()->{try{List<String> loaded=engine().list(state);ui.post(()->{if(alive&&list.isAttachedToWindow()){names.clear();names.addAll(loaded);refresh.run();}});}catch(Exception ex){ui.post(()->{if(alive&&list.isAttachedToWindow())list.addView(text(message(ex),13,Color.WHITE));});}});
+            worker.execute(()->{try{ModEngine e=engine();List<String> active=e.list(false),off=e.list(true);ui.post(()->{if(alive&&list.isAttachedToWindow()){names.clear();states.clear();for(String n:active){names.add(n);states.add(false);}for(String n:off){names.add(n);states.add(true);}refresh.run();}});}catch(Exception ex){ui.post(()->{if(alive&&list.isAttachedToWindow())list.addView(text(message(ex),13,Color.WHITE));});}});
             button("Обновить список",this::render);button("Корзина модов",this::trash);button("Приоритеты Mod Loader",this::priorityMenu);button("Аудит конфликтов",()->run("Проверка модов",()->engine().conflictAudit()));button("Безопасный режим · все компоненты GMM",this::safeModeMenu);
             title("Скрипты");button("Управление CLEO",this::cleoList);button("Управление Lua",this::luaList);
         }else if(page==2){
-            title("Импорт");button("APK-мастерская · замена IMG и ресурсов",()->startActivity(new Intent(this,ApkWorkshopActivity.class)));if(!ready){label("Сначала настрой Mod Loader на главной.");return;}
-            button("Умный импорт смешанного архива",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),MIXED_IMPORT));
-            button("Импорт игровых файлов ZIP / RAR / 7Z",this::pick);button("Импорт CLEO-файлов и архивов",this::pickCleo);button("Импорт Lua для MonetLoader",this::pickLua);
+            title("Импорт");button("Автоустановка · выбрать архивы",()->startActivity(new Intent(this,AutoInstallActivity.class).putExtra("pick",true)));button("APK-мастерская · автоматически",()->startActivity(new Intent(this,AutoInstallActivity.class).putExtra("direct",true)));if(!ready){label("Сначала настрой Mod Loader на главной.");return;}
+            button("Ручной импорт с предпросмотром",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),MIXED_IMPORT));
+            button("Ручной импорт игровых файлов",this::pick);button("Импорт CLEO-файлов и архивов",this::pickCleo);button("Импорт Lua для MonetLoader",this::pickLua);
             button("Извлечь DFF/TXD из PC IMG",()->chooseSpecial(false));button("Импорт ARM64-плагина (отключён)",()->chooseSpecial(true));button("Проверить .so / ASI / DLL",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),ELF_INSPECT));
             label("RAR5, зашифрованные и многотомные архивы могут не поддерживаться. Нативный код требует проверки автора.");
         }else if(page==3){
             title("Профили и резервные копии");
             if(ready){button("Сохранить профиль активных модов",this::saveProfile);button("Применить профиль",this::applyProfile);button("Экспорт модов в ZIP",()->backupPrompt(false));button("Восстановить моды из ZIP",()->backupPrompt(true));button("Снимок доступных данных GTA",this::snapshotPrompt);button("Восстановить отсутствующие файлы снимка",this::restoreSnapshotPrompt);button("Восстановить конфигурацию Mod Loader",this::configRecovery);}
             else label("Для резервирования модов настрой Mod Loader на главной.");
-            title("Экспорт игры");button("APK-мастерская · откат и установка",()->startActivity(new Intent(this,ApkWorkshopActivity.class)));button("Экспорт APK и split APK",()->exportGamePrompt(false));button("Android/data и OBB через Shizuku",this::protectedExportConnect);title("Сохранения");button("Сохранения через Shizuku",this::shizukuSaves);button("Создать копию файла сохранения",this::chooseSave);button("Экспорт резервной копии",this::chooseBackup);
+            title("Экспорт игры");button("APK-мастерская · откат и установка",()->startActivity(new Intent(this,AutoInstallActivity.class).putExtra("direct",true)));button("Экспорт APK и split APK",()->exportGamePrompt(false));button("Android/data и OBB через Shizuku",this::protectedExportConnect);title("Сохранения");button("Сохранения через Shizuku",this::shizukuSaves);button("Создать копию файла сохранения",this::chooseSave);button("Экспорт резервной копии",this::chooseBackup);
         }else if(page==4){
             title("Каталог модов");button("Поиск модов в GitHub",this::githubSearch);button("Каталог по категориям",this::catalog);button("Поиск в каталоге источников",this::catalogSearch);button("Скачать архив по HTTPS-ссылке",this::downloadPrompt);button("Скачанные архивы",this::downloadList);label("Результаты поиска не являются гарантией совместимости.");
         }else{

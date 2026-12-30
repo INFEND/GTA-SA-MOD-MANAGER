@@ -1,0 +1,72 @@
+package com.infend.gtamodmanager;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+/** Conservative, deterministic path routing. Unknown or ambiguous resources are reported, not guessed. */
+final class AutoRouter {
+ static final Set<String> ROOTS=Set.of("models","data","anim","audio","text","texdb","textures","movies","scripts");
+ static final Set<String> FLAT=Set.of("dff","txd","col","ifp","ipl","ide","gxt","fxp","rrr");
+ static final Set<String> DOCS=Set.of("md","pdf","jpg","jpeg","webp","gif","nfo","url");
+ static boolean docs(RecursiveArchives.Item x){return ModEngine.docs(x.path)||DOCS.contains(ModEngine.extension(x.leaf()));}
+ static boolean forbidden(String n){String low=n.toLowerCase(Locale.ROOT),leaf=low.substring(low.lastIndexOf('/')+1),ext=ModEngine.extension(low);return low.contains("/android/data/")||low.startsWith("android/data/")||low.contains("/android/obb/")||low.startsWith("android/obb/")||leaf.equals("androidmanifest.xml")||leaf.equals("resources.arsc")||leaf.equals("modloader.ini")||leaf.equals("plugins.ini")||leaf.equals("main.scm")||Set.of("dex","so","dll","asi","exe","apk","jar","sh","bat","cmd","py","js","pem","pk8","p12","jks","bks","obb","scm").contains(ext);}
+ static String loaderPath(String path)throws IOException{
+   String n=ModEngine.safePath(path),leaf=n.substring(n.lastIndexOf('/')+1),ext=ModEngine.extension(leaf);
+   if(forbidden(n)||!ModEngine.SAFE.contains(ext)||CleoManager.TYPES.contains(ext))return null;
+   String[] parts=n.split("/");
+   if(FLAT.contains(ext))return leaf;
+   for(int i=0;i<parts.length-1;i++)if(ROOTS.contains(parts[i].toLowerCase(Locale.ROOT))){
+     String[] tail=Arrays.copyOfRange(parts,i,parts.length);tail[0]=tail[0].toLowerCase(Locale.ROOT);return String.join("/",tail);
+   }
+   if(Set.of("dat","cfg").contains(ext))return leaf;
+   return null;
+ }
+ static String match(String input,List<String> targets)throws IOException{
+   String path=input.toLowerCase(Locale.ROOT),leaf=path.substring(path.lastIndexOf('/')+1);
+   List<String> exact=new ArrayList<>(),suffix=new ArrayList<>(),base=new ArrayList<>();int best=0;
+   for(String t:targets){String lo=t.toLowerCase(Locale.ROOT),l=lo.substring(lo.lastIndexOf('/')+1);if(!l.equals(leaf))continue;base.add(t);
+     if(path.equals(lo)){exact.add(t);continue;}
+     String[] a=path.split("/"),b=lo.split("/");int score=0;while(score<a.length&&score<b.length&&a[a.length-1-score].equals(b[b.length-1-score]))score++;
+     if(score>best){best=score;suffix.clear();suffix.add(t);}else if(score==best)suffix.add(t);
+   }
+   if(exact.size()==1)return exact.get(0);if(exact.size()>1)throw new IOException("Неоднозначный путь: "+input);
+   if(best>1&&suffix.size()==1)return suffix.get(0);if(base.size()==1)return base.get(0);
+   if(base.size()>1)throw new IOException("Несколько ресурсов с именем "+leaf);return null;
+ }
+ static boolean isImg(String n){return ModEngine.extension(n).equals("img");}
+ static final class Result{
+   final List<String> lines=new ArrayList<>();final List<RecursiveArchives.Item> apk=new ArrayList<>();
+   int active,skipped;
+   void ok(String s){active++;line("✓ "+s);}
+   void skip(String s){skipped++;line("✕ "+s);}
+   void line(String s){if(lines.size()<3000)lines.add(s);}
+   String report(){return "Установлено компонентов: "+active+"\nПропущено/ошибок: "+skipped+"\n\n"+String.join("\n",lines);}
+ }
+ static void installLoader(ModEngine engine,Path storage,String title,List<RecursiveArchives.Item> items,boolean direct,Result result)throws IOException{
+   Path stage=Files.createTempDirectory(engine.staging,"auto-");ModEngine.Plan plan=new ModEngine.Plan(stage,ModEngine.cleanName(title));
+   Set<String> seen=new HashSet<>();
+   try{
+     for(RecursiveArchives.Item x:items){
+       String name=x.leaf(),ext=ModEngine.extension(name);
+       if(docs(x)){continue;}
+       if(forbidden(x.path)){result.skip(x.path+" · исполняемый или системный файл, только ручная установка");continue;}
+       if(CleoManager.TYPES.contains(ext)){
+         try{CleoManager c=new CleoManager(engine.root);try(InputStream in=new FileInputStream(x.file)){c.importFile(name,in);}result.ok("CLEO / "+name);}catch(Exception e){result.skip(name+" · "+e.getMessage());}continue;
+       }
+       if(ext.equals("lua")){
+         try{LuaManager l=new LuaManager(storage,engine.root);try(InputStream in=new FileInputStream(x.file)){l.add(name,in);}result.ok("Lua / "+name);}catch(Exception e){result.skip(name+" · "+e.getMessage());}continue;
+       }
+       if(direct||isImg(name)){result.apk.add(x);continue;}
+       String path=loaderPath(x.path);if(path==null){result.apk.add(x);continue;}
+       if(!seen.add(path.toLowerCase(Locale.ROOT))){result.skip(x.path+" · конфликт внутри пакета: "+path);continue;}
+       try{if(x.file.length()==0)throw new IOException("пустой файл");ModBackup.validateFile(path);
+         if(ImgEditor.supported(name))ImgEditor.validate(x.file,name);
+         Path target=stage.resolve(path);Files.createDirectories(target.getParent());Files.copy(x.file.toPath(),target);plan.files.add(path);
+       }catch(Exception e){result.skip(x.path+" · "+e.getMessage());}
+     }
+     if(!plan.files.isEmpty()){
+       engine.findConflicts(plan);for(String conflict:plan.conflicts)result.line("! Совпадение в Mod Loader: "+conflict);
+       String id=engine.install(plan);result.ok("Mod Loader / "+id+" ("+plan.files.size()+" файлов, включён)");
+     }
+   }finally{ModEngine.deleteTree(stage);}
+ }
+}

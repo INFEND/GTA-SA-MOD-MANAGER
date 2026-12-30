@@ -21,7 +21,7 @@ public final class ApkWorkshopActivity extends Activity {
  final Map<String,Map<String,Uri>> imgChanges=new LinkedHashMap<>();String pendingImg,pendingImgFile;
  File source;Uri keyUri;String pendingEntry;List<String> entries=new ArrayList<>();
  LinearLayout body;boolean busy,alive=true,installPending;int accent;ProgressDialog progress;
- @Override public void onCreate(Bundle state){super.onCreate(state);accent=Color.parseColor("#72E0A0");render();}
+ @Override public void onCreate(Bundle state){super.onCreate(state);accent=Color.parseColor("#72E0A0");render();String saved=getIntent().getStringExtra("apk");if(saved!=null&&!saved.isEmpty()&&Environment.isExternalStorageManager())openApk(saved);}
  @Override public void onResume(){super.onResume();if(installPending&&getPackageManager().canRequestPackageInstalls()){installPending=false;install();}}
  @Override public void onDestroy(){alive=false;worker.shutdown();super.onDestroy();}
  @Override public void onBackPressed(){if(busy){new AlertDialog.Builder(this).setMessage("Идёт обработка APK. Не закрывай приложение до завершения операции.").setPositiveButton("OK",null).show();}else super.onBackPressed();}
