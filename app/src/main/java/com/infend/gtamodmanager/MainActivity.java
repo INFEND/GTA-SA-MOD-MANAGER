@@ -27,10 +27,10 @@ public final class MainActivity extends Activity {
     private static final String[] COLORS={"#72E0A0","#00E5FF","#64B5F6","#448AFF","#9575CD","#B388FF","#E040FB","#F06292","#FF4081","#FF5252","#FF7043","#FFAB40","#FFD740","#FFFF00","#C6FF00","#76FF03","#00E676","#1DE9B6","#26A69A","#80CBC4","#B0BEC5","#FFFFFF","#BCAAA4","#FFCCBC"};
     private static final String[] NAMES={"Мятный","Циан","Небесный","Синий","Лавандовый","Фиолетовый","Пурпурный","Розовый","Фуксия","Красный","Коралловый","Оранжевый","Янтарный","Жёлтый","Лайм","Салатовый","Зелёный","Бирюзовый","Морская волна","Аквамарин","Стальной","Белый","Кофейный","Персиковый"};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private LinearLayout body; private int accent; private boolean busy; private boolean inactive; private boolean alive=true; private int page=0; private int modState=0; private android.widget.ScrollView contentScroll; private int restoreModScroll; private volatile int renderGeneration; private String modQuery=""; private boolean onlyManaged=false; private int modCategory=0;
+    private LinearLayout body; private int accent; private boolean busy; private boolean alive=true; private int page=0; private int modState=0; private ModPanel modPanel; private volatile int renderGeneration; private String modQuery=""; private boolean onlyManaged=false; private int modCategory=0;
     private final Handler ui=new Handler(Looper.getMainLooper());
     @Override public void onCreate(Bundle saved){GarageUi.applyTheme(this);super.onCreate(saved);RetiredWorkshopCleanup.run(this);if(saved!=null){page=saved.getInt("page",0);modQuery=saved.getString("query","");modCategory=saved.getInt("category",0);modState=saved.getInt("filter",0);onlyManaged=saved.getBoolean("managed",false);}rikka.shizuku.Shizuku.addRequestPermissionResultListener(shizukuPermission);render();UpdateWorker.schedule(this);}
-    @Override protected void onResume(){super.onResume();if(!busy&&body!=null)render();if(pendingInstall!=null&&getPackageManager().canRequestPackageInstalls()){File apk=pendingInstall;pendingInstall=null;try{Updates.install(this,apk);}catch(Exception e){alert(message(e));}}}
+    @Override protected void onResume(){super.onResume();if(!busy&&body!=null){if(page==1&&modPanel!=null&&!modPanel.loaded){/* initial load is already queued */}else if(page==1)refreshModList();else render();}if(pendingInstall!=null&&getPackageManager().canRequestPackageInstalls()){File apk=pendingInstall;pendingInstall=null;try{Updates.install(this,apk);}catch(Exception e){alert(message(e));}}}
     @Override protected void onDestroy(){alive=false;rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shizukuPermission);closeSaveService();if(updateControl!=null)updateControl.action=1;worker.shutdown();super.onDestroy();}
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private boolean access(){return Environment.isExternalStorageManager();}
@@ -43,7 +43,7 @@ public final class MainActivity extends Activity {
     private void label(String s){add(GarageUi.caption(this,s));}
     private void title(String s){add(GarageUi.heading(this,s));}
     private String version(){try{PackageInfo info=getPackageManager().getPackageInfo("com.rockstargames.gtasa",0);return info.versionName+" ("+info.getLongVersionCode()+")";}catch(Exception e){return "не обнаружена";}}
-    private void go(int target){if(!busy){restoreModScroll=0;page=target;render();}}
+    private void go(int target){if(!busy){page=target;render();}}
     private void installMods(){startActivity(new Intent(this,AutoInstallActivity.class).putExtra("pick",true));}
     private void imgEditor(){startActivity(new Intent(this,ImgArchiveActivity.class));}
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("page",page);b.putString("query",modQuery);b.putInt("category",modCategory);b.putInt("filter",modState);b.putBoolean("managed",onlyManaged);}
@@ -61,10 +61,10 @@ public final class MainActivity extends Activity {
         }return row;
     }
     private void render(){
-        int generation=++renderGeneration;accent=GarageUi.accent(this);LinearLayout root=GarageUi.shell(this);
+        int generation=++renderGeneration;modPanel=null;accent=GarageUi.accent(this);LinearLayout root=GarageUi.shell(this);
         String[] labels={"GTA SA MOD MANAGER","Модификации","Файлы","Резервные копии","Каталог","Настройки","IMG-архивы"};
         root.addView(GarageUi.toolbar(this,labels[page],"INFEND  ·  v"+BuildConfig.VERSION_NAME,accent,page==3||page==4||page==5?()->go(page==4?2:0):null,"back",page==5?null:()->go(5),"settings","Настройки"));
-        body=GarageUi.scrollBody(this,root);contentScroll=(ScrollView)body.getParent();root.addView(nav());root.setFocusableInTouchMode(true);root.requestFocus();getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        body=GarageUi.scrollBody(this,root);root.addView(nav());root.setFocusableInTouchMode(true);root.requestFocus();getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         boolean ready=access()&&paths().ready(version());
         if(page==0){home(ready);
         }else if(page==1){
@@ -72,35 +72,8 @@ public final class MainActivity extends Activity {
             label("Нажатие — вкл./выкл. · удержание — информация");
             primary("Установить моды","plus",this::installMods);
             TextView tools=GarageUi.action(this,"Управление модами","more",accent,false,()->{if(!busy)modTools();});add(tools);
-            CheckBox managed=new CheckBox(this);managed.setText("Только моды менеджера");managed.setChecked(onlyManaged);GarageUi.checkTint(managed,accent);add(managed);
-            EditText search=new EditText(this);search.setSingleLine(true);search.setHint("Поиск по имени мода");search.setText(modQuery);GarageUi.styleInput(search,accent);search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);add(search);
-            Spinner category=new Spinner(this);category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,ModVisuals.CATEGORIES));category.setSelection(modCategory);add(category);
-            LinearLayout filters=GarageUi.row(this);add(filters);TextView countLabel=GarageUi.caption(this,"Чтение модов…");add(countLabel);
-            LinearLayout list=GarageUi.column(this);add(list);
-            final List<String> names=new ArrayList<>();final List<Boolean> states=new ArrayList<>();final Map<String,List<String>> conflicts=new HashMap<>();final Map<String,Integer> categories=new HashMap<>();final Map<String,Long> sizes=new HashMap<>();final Map<String,android.graphics.Bitmap> thumbnails=new HashMap<>();final boolean[] loaded={false};
-            Runnable refresh=()->{if(!alive||!list.isAttachedToWindow()||!loaded[0])return;list.removeAllViews();String q=modQuery.trim().toLowerCase(Locale.ROOT);int count=0;
-                for(int idx=0;idx<names.size();idx++){String n=names.get(idx);final boolean state=states.get(idx);boolean own=n.startsWith(ModEngine.PREFIX);int kind=categories.getOrDefault(n,10);if((modState==1&&state)||(modState==2&&!state)||(modState==3&&(state||!conflicts.containsKey(n))))continue;if((onlyManaged&&!own)||(modCategory!=0&&kind!=modCategory)||!n.toLowerCase(Locale.ROOT).contains(q))continue;count++;
-                    if(count>250)continue;
-                    boolean allowed=AmlExternal.isId(n)||ConflictGuard.switchable(n);List<String> reasons=state?null:conflicts.get(n);
-                    LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(11),dp(8),dp(5),dp(8));row.setMinimumHeight(dp(72));row.setBackground(GarageUi.ripple(this,GarageUi.PANEL,GarageUi.BORDER,14,accent));
-                    ImageView thumb=new ImageView(this);android.graphics.Bitmap image=thumbnails.get(n);if(image!=null){thumb.setImageBitmap(image);thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);}else{thumb.setImageDrawable(new OutlineIcon(ModVisuals.icon(kind),state?GarageUi.MUTED:accent,dp(24)));thumb.setScaleType(ImageView.ScaleType.CENTER_INSIDE);}thumb.setBackground(GarageUi.shape(this,GarageUi.tint(accent,state?14:29),0,11));thumb.setClipToOutline(true);row.addView(thumb,new LinearLayout.LayoutParams(dp(46),dp(46)));
-                    LinearLayout info=GarageUi.column(this);info.setPadding(dp(11),0,dp(3),0);TextView name=GarageUi.text(this,n,15,GarageUi.TEXT,true);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);info.addView(name);
-                    TextView meta=GarageUi.text(this,ModVisuals.CATEGORIES[kind]+(sizes.containsKey(n)?" · "+formatBytes(sizes.get(n)):"")+(own?"":" · внешний"),12,GarageUi.MUTED,false);meta.setPadding(0,dp(4),0,dp(4));meta.setMaxLines(2);info.addView(meta);
-                    TextView status=GarageUi.text(this,state?"○  Отключён":"●  Активен",12,state?GarageUi.MUTED:GarageUi.GREEN,true);info.addView(status);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
-                    if(allowed){row.setFocusable(true);row.setOnClickListener(w->{if(!busy)quickToggle(n,state);});row.setOnLongClickListener(w->{if(!busy)modMenu(n,state);return true;});GarageUi.press(row);}
-                    if(reasons!=null&&!reasons.isEmpty()){TextView warning=text("!",23,GarageUi.WARN);warning.setBackground(GarageUi.ripple(this,0xff30291a,0,12,GarageUi.WARN));warning.setTypeface(null,Typeface.BOLD);warning.setGravity(Gravity.CENTER);warning.setContentDescription("Конфликт мода "+n);warning.setPadding(dp(8),dp(6),dp(8),dp(6));row.addView(warning,new LinearLayout.LayoutParams(dp(44),dp(44)));warning.setClickable(true);warning.setFocusable(true);warning.setOnClickListener(w->new AlertDialog.Builder(this).setTitle("Конфликт · "+n).setMessage("Совпадающие целевые ресурсы с разным содержимым:\n\n"+String.join("\n",reasons)+"\n\nОба мода могут быть активны. Для AML применяется последний включённый пакет; в старом Mod Loader — приоритет загрузчика.").setPositiveButton("Закрыть",null).show());}
-                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(4);list.addView(row,lp);
-                }
-                countLabel.setText("Моды: "+count);if(count==0)list.addView(text("Нет совпадений",14,0xff888888));else if(count>250)list.addView(text("Показано 250 из "+count+"; уточни поиск.",13,0xff888888));
-            };
-            Runnable filterButtons=new Runnable(){public void run(){filters.removeAllViews();String[] f={"Все","Активные","Выкл.","Конфликты"};for(int k=0;k<f.length;k++){final int target=k;TextView chip=GarageUi.chip(MainActivity.this,f[k],accent,modState==k,()->{modState=target;run();refresh.run();});LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),0,dp(2),0);chip.setPadding(dp(4),dp(8),dp(4),dp(8));filters.addView(chip,lp);}}};filterButtons.run();
-            search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){modQuery=s.toString();refresh.run();}public void afterTextChanged(android.text.Editable e){}});
-            managed.setOnCheckedChangeListener((b,v)->{onlyManaged=v;refresh.run();});category.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> p,View v,int position,long id){modCategory=position;refresh.run();}public void onNothingSelected(android.widget.AdapterView<?> p){}});
-            worker.execute(()->{try{if(renderGeneration!=generation)return;ModEngine e=engine();List<String> active=e.list(false),off=e.list(true);Map<String,List<String>> found=new HashMap<>();Map<String,Integer> kinds=new HashMap<>();Map<String,Long> foundSizes=new HashMap<>();Map<String,android.graphics.Bitmap> images=new HashMap<>();
-                for(boolean disabled:new boolean[]{false,true})for(String n:disabled?off:active){try{ModVisuals.Info details=ModVisuals.inspect((disabled?e.disabled:e.mods).resolve(n),n);kinds.put(n,details.category);if(details.complete)foundSizes.put(n,details.bytes);if(images.size()<250&&n.startsWith(ModEngine.PREFIX)){android.graphics.Bitmap image=ModPreviews.read(this,n);if(image!=null)images.put(n,image);}}catch(Exception ignored){}}
-                if(renderGeneration!=generation)return;if(e.aml!=null)for(AmlExternal.Entry x:new AmlExternal(e).list()){(x.disabled?off:active).add(x.name);kinds.put(x.name,x.category);foundSizes.put(x.name,Files.size(x.file));}
-                String auditError=null;try{found.putAll(ConflictGuard.audit(e));}catch(Exception ex){auditError=message(ex);}final String error=auditError;
-                ui.post(()->{if(alive&&list.isAttachedToWindow()){names.clear();states.clear();conflicts.clear();conflicts.putAll(found);categories.clear();categories.putAll(kinds);sizes.clear();sizes.putAll(foundSizes);thumbnails.clear();thumbnails.putAll(images);for(String n:active){names.add(n);states.add(false);}for(String n:off){names.add(n);states.add(true);}loaded[0]=true;refresh.run();if(restoreModScroll>0){int y=restoreModScroll;restoreModScroll=0;contentScroll.post(()->{if(renderGeneration==generation)contentScroll.scrollTo(0,y);});}if(error!=null)list.addView(text("Аудит конфликтов не завершён: "+error,13,0xffffc107));}});}catch(Exception ex){ui.post(()->{if(alive&&list.isAttachedToWindow())list.addView(text(message(ex),13,Color.WHITE));});}});
+            modPanel=new ModPanel(generation);
+            modPanel.filters();modPanel.open();
         }else if(page==2){
             primary("Открыть библиотеку модов","folder",this::installMods);button("Автопоиск модов в Download",()->startActivity(new Intent(this,AutoInstallActivity.class).putExtra("scan",true)));button("Каталог и загрузки",()->go(4));title("Ручной импорт");if(!ready){label("Сначала запусти GTA и предоставь доступ к файлам.");return;}
             if(!amlMode())button("Ручной импорт с предпросмотром",()->{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),MIXED_IMPORT);});
@@ -121,6 +94,184 @@ public final class MainActivity extends Activity {
             label("В 2.10 AML сохранения находятся в Android_unprotected/data. Обновления менеджера устанавливаются отдельно.");
         }
     }
+    private static final class ModSnapshot {
+        final List<String> active=new ArrayList<>(),off=new ArrayList<>();
+        final Map<String,Integer> categories=new HashMap<>();
+        final Map<String,Long> sizes=new HashMap<>();
+        final Map<String,android.graphics.Bitmap> thumbnails=new HashMap<>();
+    }
+    private ModSnapshot readModSnapshot(ModEngine e,Set<String> known)throws IOException{
+        ModSnapshot snapshot=new ModSnapshot();
+        snapshot.active.addAll(e.list(false));snapshot.off.addAll(e.list(true));
+        for(boolean disabled:new boolean[]{false,true})for(String name:disabled?snapshot.off:snapshot.active){
+            if(known.contains(name))continue;
+            try{
+                ModVisuals.Info details=ModVisuals.inspect((disabled?e.disabled:e.mods).resolve(name),name);
+                snapshot.categories.put(name,details.category);
+                if(details.complete)snapshot.sizes.put(name,details.bytes);
+                if(snapshot.thumbnails.size()<250&&name.startsWith(ModEngine.PREFIX)){
+                    android.graphics.Bitmap image=ModPreviews.read(this,name);if(image!=null)snapshot.thumbnails.put(name,image);
+                }
+            }catch(Exception ignored){}
+        }
+        if(e.aml!=null)for(AmlExternal.Entry x:new AmlExternal(e).list()){
+            (x.disabled?snapshot.off:snapshot.active).add(x.name);
+            snapshot.categories.put(x.name,x.category);snapshot.sizes.put(x.name,Files.size(x.file));
+        }
+        return snapshot;
+    }
+
+    /** Retains the screen, row views and scroll position across state updates. */
+    private final class ModPanel {
+        final int generation;final ModListModel model=new ModListModel();
+        final ModListPanelViews views;
+        final Map<ModListModel.Entry,ModRow> rows=new IdentityHashMap<>();
+        final Map<String,List<String>> conflicts=new HashMap<>();
+        final Map<String,Integer> categories=new HashMap<>();
+        final Map<String,Long> sizes=new HashMap<>();
+        final Map<String,android.graphics.Bitmap> thumbnails=new HashMap<>();
+        ModListModel.Entry pending;long revision;boolean loaded,auditing;String listError,auditError;
+        ModPanel(int generation){this.generation=generation;views=new ModListPanelViews();}
+        boolean current(){return alive&&modPanel==this&&renderGeneration==generation&&views.list.isAttachedToWindow();}
+        Set<String> known(){Set<String> result=new HashSet<>();for(ModListModel.Entry entry:model.entries())result.add(entry.name);return result;}
+        void apply(ModSnapshot data){
+            model.reconcile(data.active,data.off);
+            Set<String> existing=known();
+            categories.keySet().retainAll(existing);sizes.keySet().retainAll(existing);thumbnails.keySet().retainAll(existing);
+            categories.putAll(data.categories);sizes.putAll(data.sizes);thumbnails.putAll(data.thumbnails);
+            loaded=true;
+        }
+        void open(){
+            final long token=++revision;auditing=true;refresh(true);
+            worker.execute(()->{
+                try{
+                    if(renderGeneration!=generation)return;
+                    ModEngine e=engine();ModSnapshot state=readModSnapshot(e,Collections.emptySet());
+                    ui.post(()->{if(current()&&token==revision){categories.clear();sizes.clear();thumbnails.clear();apply(state);listError=null;refresh(true);}});
+                    audit(e,token);
+                }catch(Exception ex){ui.post(()->{if(current()&&token==revision){auditing=false;listError=message(ex);loaded=true;refresh(true);}});}
+            });
+        }
+        void audit(ModEngine e,long token){
+            try{
+                Map<String,List<String>> result=ConflictGuard.audit(e);
+                ui.post(()->{if(current()&&token==revision){conflicts.clear();conflicts.putAll(result);auditError=null;auditing=false;refresh(true);}});
+            }catch(Exception ex){auditFailed(token,message(ex));}
+        }
+        void auditFailed(long token,String error){
+            ui.post(()->{if(current()&&token==revision){conflicts.clear();auditError=error;auditing=false;refresh(true);}});
+        }
+        void filters(){
+            views.filters.removeAllViews();String[] labels={"Все","Активные","Выкл.","Конфликты"};
+            for(int k=0;k<labels.length;k++){
+                final int target=k;TextView chip=GarageUi.chip(MainActivity.this,labels[k],accent,modState==k,()->{modState=target;filters();refresh(false);});
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),0,dp(2),0);chip.setPadding(dp(4),dp(8),dp(4),dp(8));views.filters.addView(chip,lp);
+            }
+        }
+        void refresh(boolean preserveScroll){
+            if(!current()||!loaded)return;
+            String query=modQuery.trim().toLowerCase(Locale.ROOT);
+            List<ModListModel.Entry> desired=new ArrayList<>();int count=0;
+            for(ModListModel.Entry entry:model.entries()){
+                String name=entry.name;int kind=categories.getOrDefault(name,10);
+                if(!ModListModel.matchesState(entry,modState,conflicts)||(onlyManaged&&!name.startsWith(ModEngine.PREFIX))||(modCategory!=0&&kind!=modCategory)||!name.toLowerCase(Locale.ROOT).contains(query))continue;
+                count++;if(desired.size()<250)desired.add(entry);
+            }
+            Set<ModListModel.Entry> wanted=new HashSet<>(desired);LinearLayout list=views.list;
+            // Keep the same top visible row anchored if filtering or changes to external ownership
+            // remove/insert other rows before it. No scroll request for a plain status change.
+            ScrollView scroll=views.scroll;ModRow anchor=null;int offset=0;boolean structure=false;
+            if(preserveScroll&&scroll!=null){
+                for(int i=0;i<list.getChildCount();i++){
+                    ModRow r=(ModRow)list.getChildAt(i);
+                    if(wanted.contains(r.entry)&&list.getTop()+r.getBottom()>scroll.getScrollY()){
+                        anchor=r;offset=list.getTop()+r.getTop()-scroll.getScrollY();break;
+                    }
+                }
+            }
+            for(int i=list.getChildCount()-1;i>=0;i--){
+                ModRow row=(ModRow)list.getChildAt(i);
+                if(!wanted.contains(row.entry)){list.removeViewAt(i);rows.remove(row.entry);structure=true;}
+            }
+            for(int i=0;i<desired.size();i++){
+                ModListModel.Entry entry=desired.get(i);ModRow row=rows.get(entry);
+                if(row==null){
+                    row=new ModRow(entry);rows.put(entry,row);
+                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(4);list.addView(row,i,lp);structure=true;
+                }else if(list.getChildAt(i)!=row){
+                    // Only applies when the actual set/order changes, never on a normal toggle.
+                    list.removeView(row);list.addView(row,i);structure=true;
+                }
+                row.bind();
+            }
+            String countText="Моды: "+count+(auditing?" · проверка конфликтов…":"");setTextIfChanged(views.count,countText);
+            String footer=count==0?(auditing&&modState==3?"Проверка конфликтов…":"Нет совпадений"):count>250?"Показано 250 из "+count+"; уточни поиск.":"";
+            if(listError!=null)footer=(footer.isEmpty()?"":footer+"\n")+"Не удалось обновить список: "+listError;
+            if(auditError!=null)footer=(footer.isEmpty()?"":footer+"\n")+"Аудит конфликтов не завершён: "+auditError;
+            setTextIfChanged(views.footer,footer);int visibility=footer.isEmpty()?View.GONE:View.VISIBLE;if(views.footer.getVisibility()!=visibility)views.footer.setVisibility(visibility);
+            if(structure&&anchor!=null){
+                final ModRow keep=anchor;final int yOffset=offset,oldY=scroll.getScrollY();
+                list.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){
+                    public boolean onPreDraw(){
+                        if(list.getViewTreeObserver().isAlive())list.getViewTreeObserver().removeOnPreDrawListener(this);
+                        if(current()&&keep.getParent()==list&&scroll.getScrollY()==oldY)
+                            scroll.scrollTo(0,Math.max(0,list.getTop()+keep.getTop()-yOffset));
+                        return true;
+                    }
+                });
+            }
+        }
+        final class ModListPanelViews {
+            final LinearLayout list,filters;
+            final TextView count,footer;
+            final ScrollView scroll;
+            ModListPanelViews(){
+                scroll=(ScrollView)body.getParent();
+                CheckBox managed=new CheckBox(MainActivity.this);managed.setText("Только моды менеджера");managed.setChecked(onlyManaged);GarageUi.checkTint(managed,accent);add(managed);
+                EditText search=new EditText(MainActivity.this);search.setSingleLine(true);search.setHint("Поиск по имени мода");search.setText(modQuery);GarageUi.styleInput(search,accent);search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);add(search);
+                Spinner category=new Spinner(MainActivity.this);category.setAdapter(new ArrayAdapter<String>(MainActivity.this,android.R.layout.simple_spinner_dropdown_item,ModVisuals.CATEGORIES));category.setSelection(modCategory);add(category);
+                filters=GarageUi.row(MainActivity.this);add(filters);count=GarageUi.caption(MainActivity.this,"Чтение модов…");count.setSingleLine(true);count.setEllipsize(android.text.TextUtils.TruncateAt.END);add(count);
+                list=GarageUi.column(MainActivity.this);add(list);footer=text("",13,GarageUi.MUTED);footer.setVisibility(View.GONE);add(footer);
+                search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){modQuery=s.toString();refresh(false);}public void afterTextChanged(android.text.Editable e){}});
+                managed.setOnCheckedChangeListener((b,v)->{onlyManaged=v;refresh(false);});
+                category.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> p,View v,int position,long id){modCategory=position;refresh(false);}public void onNothingSelected(android.widget.AdapterView<?> p){}});
+            }
+        }
+        final class ModRow extends LinearLayout {
+            final ModListModel.Entry entry;final ImageView thumb;final TextView meta,status,warning;
+            Boolean lastOff;int lastKind=-1;android.graphics.Bitmap lastImage;List<String> reasons=Collections.emptyList();
+            ModRow(ModListModel.Entry entry){
+                super(MainActivity.this);this.entry=entry;
+                setOrientation(HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);setPadding(dp(11),dp(8),dp(5),dp(8));setMinimumHeight(dp(72));setBackground(GarageUi.ripple(MainActivity.this,GarageUi.PANEL,GarageUi.BORDER,14,accent));
+                thumb=new ImageView(MainActivity.this);thumb.setClipToOutline(true);addView(thumb,new LinearLayout.LayoutParams(dp(46),dp(46)));
+                LinearLayout info=GarageUi.column(MainActivity.this);info.setPadding(dp(11),0,dp(3),0);
+                TextView name=GarageUi.text(MainActivity.this,entry.name,15,GarageUi.TEXT,true);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);info.addView(name);
+                meta=GarageUi.text(MainActivity.this,"",12,GarageUi.MUTED,false);meta.setPadding(0,dp(4),0,dp(4));meta.setMaxLines(2);info.addView(meta);
+                status=GarageUi.text(MainActivity.this,"",12,GarageUi.MUTED,true);status.setSingleLine(true);info.addView(status);addView(info,new LinearLayout.LayoutParams(0,-2,1));
+                if(AmlExternal.isId(entry.name)||ConflictGuard.switchable(entry.name)){
+                    setFocusable(true);setOnClickListener(v->{if(!busy)quickToggle(entry);});setOnLongClickListener(v->{if(!busy)modMenu(entry);return true;});
+                    // The ripple supplies feedback. Do not scale/animate a row that is also changing status.
+                }
+                warning=text("!",23,GarageUi.WARN);warning.setBackground(GarageUi.ripple(MainActivity.this,0xff30291a,0,12,GarageUi.WARN));warning.setTypeface(null,Typeface.BOLD);warning.setGravity(Gravity.CENTER);warning.setContentDescription("Конфликт мода "+entry.name);warning.setPadding(dp(8),dp(6),dp(8),dp(6));addView(warning,new LinearLayout.LayoutParams(dp(44),dp(44)));
+                warning.setVisibility(View.INVISIBLE);warning.setOnClickListener(v->{if(!reasons.isEmpty())new AlertDialog.Builder(MainActivity.this).setTitle("Конфликт · "+entry.name).setMessage("Совпадающие целевые ресурсы с разным содержимым:\n\n"+String.join("\n",reasons)+"\n\nОба мода могут быть активны. Для AML применяется последний включённый пакет; в старом Mod Loader — приоритет загрузчика.").setPositiveButton("Закрыть",null).show();});
+            }
+            void bind(){
+                String name=entry.name;boolean off=entry.disabled,waiting=pending==entry;int kind=categories.getOrDefault(name,10);android.graphics.Bitmap image=thumbnails.get(name);
+                if(lastOff==null||lastOff!=off||lastKind!=kind||lastImage!=image){
+                    if(image!=null){if(lastImage!=image)thumb.setImageBitmap(image);thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);}
+                    else{thumb.setImageDrawable(new OutlineIcon(ModVisuals.icon(kind),off?GarageUi.MUTED:accent,dp(24)));thumb.setScaleType(ImageView.ScaleType.CENTER_INSIDE);}
+                    thumb.setBackground(GarageUi.shape(MainActivity.this,GarageUi.tint(accent,off?14:29),0,11));lastOff=off;lastKind=kind;lastImage=image;
+                }
+                setTextIfChanged(meta,ModVisuals.CATEGORIES[kind]+(sizes.containsKey(name)?" · "+formatBytes(sizes.get(name)):"")+(name.startsWith(ModEngine.PREFIX)?"":" · внешний"));
+                String label=waiting?(off?"Включение…":"Отключение…"):(off?"○  Отключён":"●  Активен");setTextIfChanged(status,label);
+                int color=waiting?accent:off?GarageUi.MUTED:GarageUi.GREEN;if(status.getCurrentTextColor()!=color)status.setTextColor(color);
+                reasons=off?Collections.emptyList():conflicts.getOrDefault(name,Collections.emptyList());
+                int visible=reasons.isEmpty()?View.INVISIBLE:View.VISIBLE;if(warning.getVisibility()!=visible)warning.setVisibility(visible);
+                warning.setClickable(!reasons.isEmpty());warning.setFocusable(!reasons.isEmpty());
+            }
+        }
+    }
+    private static void setTextIfChanged(TextView view,String text){if(!text.contentEquals(view.getText()))view.setText(text);}
     private void home(boolean ready){
         FrameLayout hero=new FrameLayout(this);hero.setBackground(GarageUi.shape(this,0xff111919,GarageUi.BORDER,22));hero.setClipToOutline(true);
         int art=getResources().getIdentifier("garage_hero","drawable",getPackageName());if(art!=0){ImageView image=new ImageView(this);image.setImageResource(art);image.setScaleType(ImageView.ScaleType.CENTER_CROP);hero.addView(image,new FrameLayout.LayoutParams(-1,-1));}
@@ -142,9 +293,12 @@ public final class MainActivity extends Activity {
         title("Инструменты");button("Профили и резервные копии",()->go(3));button("Каталог модов",()->go(4));if(ready){button("Полная диагностика",this::diagnostics);button(amlMode()?"Логи AML / Fastman92":"Лог Mod Loader",this::log);button("Безопасный режим",this::safeModeMenu);}
         label("Закрой GTA перед изменением модов. "+(amlMode()?paths().root:paths().legacy.resolve("modloader")));
     }
+    private void refreshModList(){
+        if(page==1&&modPanel!=null&&modPanel.current()&&access()&&paths().ready(version()))modPanel.open();else render();
+    }
     private void modTools(){
         String[] names={"Обновить список","Массовое управление","История автоустановок","Корзина модов","Приоритеты модов","Аудит конфликтов","Безопасный режим","Управление CLEO","Управление Lua"};
-        Runnable[] actions={this::render,this::bulkMods,this::installHistory,this::trash,this::priorityMenu,()->run("Проверка модов",()->engine().conflictAudit()),this::safeModeMenu,this::cleoList,this::luaList};
+        Runnable[] actions={this::refreshModList,this::bulkMods,this::installHistory,this::trash,this::priorityMenu,()->run("Проверка модов",()->engine().conflictAudit()),this::safeModeMenu,this::cleoList,this::luaList};
         new AlertDialog.Builder(this).setTitle("Управление модами").setItems(names,(d,i)->{if(!busy)actions[i].run();}).setNegativeButton("Закрыть",null).show();
     }
     private void imgHub(){
@@ -402,15 +556,43 @@ public final class MainActivity extends Activity {
         if(amlMode()){alert("В AML конфигурации находятся в "+paths().configs+". Отключение управляемого пакета восстанавливает исходные файлы. Для внешних конфигураций используй снимок данных.");return;}
         busy=true;worker.execute(()->{try{List<String> names=new ModPriority(engine()).backups();ui.post(()->{if(!alive)return;busy=false;if(names.isEmpty()){alert("Нет резервных копий INI");return;}new AlertDialog.Builder(this).setTitle("Копии modloader.ini").setItems(names.toArray(new String[0]),(d,w)->new AlertDialog.Builder(this).setTitle("Вернуть конфигурацию?").setMessage("Полностью закрой GTA. Текущая конфигурация сохранится в отдельной копии. Все изменения INI после выбранной копии будут отменены.").setNegativeButton("Отмена",null).setPositiveButton("Восстановить",(q,k)->run("Восстановление INI",()->new ModPriority(engine()).restore(names.get(w)))).show()).setNegativeButton("Закрыть",null).show();});}catch(Exception e){ui.post(()->{if(alive){busy=false;alert(message(e));}});}});
     }
-    private void quickToggle(String n,boolean off){
-        if(busy)return;restoreModScroll=contentScroll==null?0:contentScroll.getScrollY();busy=true;
-        worker.execute(()->{String result=null;try{ModEngine e=engine();if(e.aml!=null&&AmlExternal.isId(n)){new AmlExternal(e).toggle(n,off);}else{if(off)NativeImport.checkActivation(e,e.disabled.resolve(n));ConflictGuard.moveState(e,n,off);}}catch(Exception ex){result=message(ex);}
-            final String error=result;ui.post(()->{if(!alive)return;busy=false;render();if(error!=null)alert(error);else Toast.makeText(this,off?"Мод включён":"Мод отключён",Toast.LENGTH_SHORT).show();});});
+    private void quickToggle(ModListModel.Entry entry){
+        ModPanel panel=modPanel;
+        if(busy||panel==null||!panel.current()||!panel.model.contains(entry))return;
+        final String name=entry.name;final boolean off=entry.disabled;
+        final long revision=++panel.revision;
+        Set<String> known=panel.known();
+        busy=true;panel.pending=entry;panel.auditing=true;panel.refresh(true);
+        worker.execute(()->{
+            ModEngine e=null;String failure=null,readError=null;boolean changed=false;ModSnapshot state=null;
+            try{
+                e=engine();
+                if(e.aml!=null&&AmlExternal.isId(name))new AmlExternal(e).toggle(name,off);
+                else{if(off)NativeImport.checkActivation(e,e.disabled.resolve(name));ConflictGuard.moveState(e,name,off);}
+                changed=true;
+            }catch(Exception ex){failure=message(ex);}
+            try{if(e==null)e=engine();state=readModSnapshot(e,known);}
+            catch(Exception ex){readError=message(ex);}
+            final ModSnapshot snapshot=state;final String error=failure,listError=readError;final boolean committed=changed;
+            ui.post(()->{
+                if(!alive)return;busy=false;
+                if(!panel.current()||revision!=panel.revision)return;
+                panel.pending=null;
+                if(snapshot!=null)panel.apply(snapshot);
+                else if(committed)entry.disabled=!off;
+                panel.listError=listError;panel.refresh(true);
+                if(error!=null)alert(error);
+                else if(listError!=null)alert("Мод переключён, но список не удалось проверить: "+listError);
+            });
+            if(e!=null)panel.audit(e,revision);
+            else panel.auditFailed(revision,"Каталог игры недоступен");
+        });
     }
-    private void modMenu(String n,boolean state){
+    private void modMenu(ModListModel.Entry entry){
+        String n=entry.name;boolean state=entry.disabled;
         boolean own=n.startsWith(ModEngine.PREFIX);List<String> actions=new ArrayList<>();actions.add("Состав и размер");actions.add(state?"Включить":"Отключить");if(own)actions.add("В корзину (обратимо)");
         new AlertDialog.Builder(this).setTitle(n).setItems(actions.toArray(new String[0]),(d,w)->{
-            if(w==0)run("Состав мода",()->modDetails(n,state));else if(w==1)quickToggle(n,state);
+            if(w==0)run("Состав мода",()->modDetails(n,state));else if(w==1)quickToggle(entry);
             else new AlertDialog.Builder(this).setTitle("Переместить в корзину?").setMessage("Закрой GTA. Мод можно восстановить в отключённые.").setNegativeButton("Отмена",null).setPositiveButton("Переместить",(q,k)->run("Корзина",()->{engine().remove(n,state);return "Мод в корзине";})).show();
         }).show();
     }
@@ -421,7 +603,8 @@ public final class MainActivity extends Activity {
     }
     private void bulkMods(){
         busy=true;worker.execute(()->{try{ModEngine e=engine();List<InstallHistory.Item> items=new ArrayList<>();List<String> labels=new ArrayList<>();Set<String> seen=new HashSet<>();
-            for(boolean off:new boolean[]{false,true})for(String n:e.list(off))if(n.startsWith(ModEngine.PREFIX)&&seen.add(n)){items.add(new InstallHistory.Item("mod",n));labels.add(n+" · "+(off?"отключён":"активен"));}
+            ModListModel order=new ModListModel();order.reconcile(e.list(false),e.list(true));
+            for(ModListModel.Entry item:order.entries()){String n=item.name;if(n.startsWith(ModEngine.PREFIX)&&seen.add(n)){items.add(new InstallHistory.Item("mod",n));labels.add(n+" · "+(item.disabled?"отключён":"активен"));}}
             ui.post(()->{if(!alive)return;busy=false;if(items.isEmpty()){alert("Нет управляемых модов");return;}
                 boolean[] chosen=new boolean[items.size()];AlertDialog d=new AlertDialog.Builder(this).setTitle("Выбери моды").setMultiChoiceItems(labels.toArray(new String[0]),chosen,(q,k,v)->chosen[k]=v)
                     .setNegativeButton("Отмена",null).setNeutralButton("Все",null).setPositiveButton("Действие",(q,k)->{List<InstallHistory.Item> selected=new ArrayList<>();for(int i=0;i<chosen.length;i++)if(chosen[i])selected.add(items.get(i));if(selected.isEmpty()){alert("Ничего не выбрано");return;}bulkAction(selected);}).create();
@@ -503,7 +686,7 @@ public final class MainActivity extends Activity {
     }
     private void confirmToggle(String n,boolean state){new AlertDialog.Builder(this).setTitle(state?"Включить мод?":"Отключить мод?").setMessage(n+"\nПеред изменением полностью закрой GTA.").setNegativeButton("Отмена",null).setPositiveButton("GTA закрыта",(d,w)->run("Перемещение",()->{ModEngine e=engine();if(state)NativeImport.checkActivation(e,e.disabled.resolve(n));e.toggle(n,state);return "Готово. Перезапусти GTA.";})).show();}
     private interface Job{String execute()throws Exception;}
-    private void run(String label,Job job){busy=true;ProgressDialog p=ProgressDialog.show(this,label,"Выполняется…",true,false);worker.execute(()->{String result;try{result=job.execute();}catch(Exception e){result=message(e);}String s=result;ui.post(()->{if(!alive)return;p.dismiss();busy=false;render();if(s!=null)alert(s);});});}
+    private void run(String label,Job job){busy=true;ProgressDialog p=ProgressDialog.show(this,label,"Выполняется…",true,false);worker.execute(()->{String result;try{result=job.execute();}catch(Exception e){result=message(e);}String s=result;ui.post(()->{if(!alive)return;p.dismiss();busy=false;if(page==1)refreshModList();else render();if(s!=null)alert(s);});});}
     private void log(){run("Чтение лога",()->{Path path=amlMode()?paths().files.resolve("fastman92limitAdjuster.log"):paths().legacy.resolve("modloader/modloader.log");if(amlMode()&&!Files.isRegularFile(path))path=paths().root.resolve("aml.log");if(!Files.isRegularFile(path))return "Лог загрузчика не найден: "+path;try(RandomAccessFile f=new RandomAccessFile(path.toFile(),"r")){int n=(int)Math.min(f.length(),65536);byte[] b=new byte[n];f.seek(f.length()-n);f.readFully(b);String s=new String(b,java.nio.charset.StandardCharsets.UTF_8);String[] lines=s.split("\n");StringBuilder warnings=new StringBuilder();int count=0;for(String line:lines){String lo=line.toLowerCase(Locale.ROOT);if((lo.contains("error")||lo.contains("failed")||lo.contains("crash")||lo.contains("no handler"))&&count++<30)warnings.append(line).append('\n');}return "Подозрительные строки: "+count+"\n"+warnings+"\nПоследние строки:\n"+s.substring(Math.max(0,s.length()-9000));}});}
     private String message(Exception e){return "Ошибка: "+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage());}
     private void alert(String s){new AlertDialog.Builder(this).setTitle("GTA SA MOD MANAGER").setMessage(s).setPositiveButton("OK",null).setNeutralButton("Копировать",(d,w)->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("GMM",s))).show();}

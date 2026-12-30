@@ -7,3 +7,4 @@
 - Install trusted test mods including conflicting mods; verify both choices and warning details, pause/resume/stop at archive boundaries, collapse/expand and input-read speed.
 - Verify the IMG tab and standalone IMG bulk replacement/rollback. Install a package containing unsupported APK-only resources: verify the report and that no game APK is changed or installer opened. Confirm prior mod history, save/export tools and OTA remain available.
 - Test release OTA using a previous stable signed APK.
+- In the All filter, toggle a middle row on/off repeatedly without a screen rebuild, reordering or scroll jump. Verify search/filter retention, pending state, failed toggle and refreshed conflict indicators. In Active/Off filters, only the non-matching row leaves the list.
