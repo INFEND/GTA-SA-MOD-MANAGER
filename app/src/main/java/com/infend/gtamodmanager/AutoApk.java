@@ -8,10 +8,12 @@ final class AutoApk {
    final Map<String,Map<String,File>> inner=new LinkedHashMap<>();
    final Map<String,File> images=new LinkedHashMap<>();
  }
+ static String leaf(String n){return n.substring(n.lastIndexOf('/')+1).toLowerCase(Locale.ROOT);}
+ static Map<String,List<String>> index(List<String> targets){Map<String,List<String>> out=new HashMap<>();for(String n:targets)out.computeIfAbsent(leaf(n),k->new ArrayList<>()).add(n);return out;}
  static Plan plan(File apk,Path work,List<RecursiveArchives.Item> items,AutoRouter.Result report,ApkEditor.Progress progress)throws Exception{
-   List<String> targets=ApkEditor.entries(apk);Plan p=new Plan();List<RecursiveArchives.Item> unresolved=new ArrayList<>();
+   List<String> targets=ApkEditor.entries(apk);Map<String,List<String>> byLeaf=index(targets);Plan p=new Plan();List<RecursiveArchives.Item> unresolved=new ArrayList<>();
    for(RecursiveArchives.Item item:items){
-     try{String match=AutoRouter.match(item.path,targets);if(match==null){unresolved.add(item);continue;}
+     try{String match=AutoRouter.match(item.path,byLeaf.getOrDefault(leaf(item.path),List.of()));if(match==null){unresolved.add(item);continue;}
        if(p.files.containsKey(match)){report.skip(item.path+" · ресурс APK уже выбран: "+match);continue;}
        if(AutoRouter.isImg(match)){
          try(RandomAccessFile f=new RandomAccessFile(item.file,"r")){ImgImport.table(f);}
@@ -28,12 +30,12 @@ final class AutoApk {
      try{progress.step("Индексирование "+img);ApkEditor.extract(apk,img,temp);List<String> names=ImgEditor.list(temp);p.images.put(img,temp);catalog.put(img,names);}
      catch(IOException e){Files.deleteIfExists(temp.toPath());report.line("! IMG недоступен: "+img+" · "+e.getMessage());}
    }
+   Map<String,List<String>> modelIndex=new HashMap<>();
+   for(var group:catalog.entrySet())for(String n:group.getValue())modelIndex.computeIfAbsent(leaf(n),k->new ArrayList<>()).add(group.getKey()+"/"+n);
    for(var x:models){
      try{
-       List<String> matches=new ArrayList<>();Map<String,String> map=new HashMap<>();
-       for(var group:catalog.entrySet())for(String n:group.getValue())if(n.equalsIgnoreCase(x.leaf())){String virtual=group.getKey()+"/"+n;matches.add(virtual);map.put(virtual,group.getKey());}
-       String target=AutoRouter.match(x.path,matches);if(target==null)throw new IOException("Модель не найдена внутри IMG");
-       String img=map.get(target),name=target.substring(target.lastIndexOf('/')+1);ImgEditor.validate(x.file,name);
+       String target=AutoRouter.match(x.path,modelIndex.getOrDefault(leaf(x.path),List.of()));if(target==null)throw new IOException("Модель не найдена внутри IMG");
+       int slash=target.lastIndexOf('/');String img=target.substring(0,slash),name=target.substring(slash+1);ImgEditor.validate(x.file,name);
        Map<String,File> group=p.inner.computeIfAbsent(img,k->new LinkedHashMap<>());if(group.putIfAbsent(name,x.file)!=null)throw new IOException("Повтор замены");
        report.line("→ "+img+" / "+name);
      }catch(Exception e){report.skip(x.path+" · "+e.getMessage());}

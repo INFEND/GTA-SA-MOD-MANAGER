@@ -21,8 +21,11 @@ public final class AutoInstallActivity extends Activity {
  static final String PREF="auto-apk-workshop";
  final ExecutorService worker=Executors.newSingleThreadExecutor();
  volatile CompletableFuture<ConflictGuard.Choice> pendingConflict;
+ volatile BatchControl queue;
+ static final int INSTALL_PERMISSION=403;
+ final rikka.shizuku.Shizuku.OnRequestPermissionResultListener installPermission=(code,result)->{if(code==INSTALL_PERMISSION)runOnUiThread(()->{if(!alive)return;if(result==PackageManager.PERMISSION_GRANTED)installPrivileged();else alert("Разрешение Shizuku не предоставлено. Можно использовать системную установку.");});};
  boolean busy,alive=true,direct,installPending,chooseOnStart;LinearLayout body;ProgressDialog progress;String last="";int accent=0xff72e0a0;
- @Override public void onCreate(Bundle saved){super.onCreate(saved);direct=getIntent().getBooleanExtra("direct",false);render();
+ @Override public void onCreate(Bundle saved){super.onCreate(saved);rikka.shizuku.Shizuku.addRequestPermissionResultListener(installPermission);direct=getIntent().getBooleanExtra("direct",false);render();
    if(saved==null&&Environment.isExternalStorageManager()){
      String archive=getIntent().getStringExtra("download");
      if(archive!=null){try{
@@ -32,8 +35,8 @@ public final class AutoInstallActivity extends Activity {
      }catch(Exception e){alert(e.getMessage());}}else if(getIntent().getBooleanExtra("pick",false))pick();
    }
  }
- @Override public void onResume(){super.onResume();if(!busy&&body!=null)render();if(installPending&&getPackageManager().canRequestPackageInstalls()){installPending=false;installApk();}}
- @Override public void onDestroy(){alive=false;CompletableFuture<ConflictGuard.Choice> waiting=pendingConflict;if(waiting!=null)waiting.complete(ConflictGuard.Choice.CANCEL);worker.shutdown();super.onDestroy();}
+ @Override public void onResume(){super.onResume();if(!busy&&body!=null)render();if(installPending&&getPackageManager().canRequestPackageInstalls()){installPending=false;installSystem();}}
+ @Override public void onDestroy(){alive=false;rikka.shizuku.Shizuku.removeRequestPermissionResultListener(installPermission);BatchControl q=queue;if(q!=null)q.stop();CompletableFuture<ConflictGuard.Choice> waiting=pendingConflict;if(waiting!=null)waiting.complete(ConflictGuard.Choice.CANCEL);worker.shutdown();super.onDestroy();}
  @Override public void onBackPressed(){if(!busy)super.onBackPressed();}
  android.content.SharedPreferences prefs(){return getSharedPreferences(PREF,MODE_PRIVATE);}
  File remembered(){String path=prefs().getString("apk","");return path.isEmpty()?null:new File(path);}
@@ -48,7 +51,9 @@ public final class AutoInstallActivity extends Activity {
    button("Выбрать / изменить APK",this::chooseApk);button("Настроить ключ подписи один раз",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),KEY));
    if(WorkshopVault.configured(this))button("Удалить сохранённый ключ",()->job("Удаление ключа",()->{WorkshopVault.clear(this);return ()->render();}));
    button("＋ Выбрать несколько модов и установить",this::pick);button("Выбрать в системном проводнике",this::systemPick);
-   if(f!=null)button("Установить подготовленный APK",this::installApk);
+   CheckBox shizuku=new CheckBox(this);shizuku.setText("Устанавливать GTA через Shizuku (с разрешением)");shizuku.setChecked(prefs().getBoolean("shizuku-install",false));body.addView(shizuku);
+   shizuku.setOnCheckedChangeListener((v,checked)->prefs().edit().putBoolean("shizuku-install",checked).apply());
+   if(f!=null){button("Установить подготовленный APK",this::installApk);button("Установить системным способом",this::installSystem);button("Восстановить отдельные ресурсы APK",this::recoveryMenu);}
    button("Ручная мастерская / откат",()->startActivity(new Intent(this,ApkWorkshopActivity.class).putExtra("apk",prefs().getString("apk",""))));
    label("Выбирай только доверенные архивы. Перед импортом полностью закрой GTA. Поддерживаются вложенные ZIP/RAR/7Z до 8 уровней. Моды включаются автоматически. Без IMG автоустановка не открывает APK и не требует ключ. В мастерской при прямой замене ресурсов подпись и резервная копия обязательны. Android может запросить подтверждение установки.",13);
    if(!last.isEmpty()){label(last,14);button("Копировать отчёт",()->((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("GMM",last)));}
@@ -122,6 +127,7 @@ public final class AutoInstallActivity extends Activity {
    try{return answer.get();}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("Установка прервана",e);}catch(ExecutionException e){throw new IOException("Ошибка выбора конфликта",e);}finally{pendingConflict=null;}
  }
  void process(List<Uri> uris){
+   if(busy)return;BatchControl control=new BatchControl();queue=control;
    job("Автоматическая установка",()->{
      AutoRouter.Result report=new AutoRouter.Result();File root=getExternalFilesDir(null);if(root==null)throw new IOException("Внешнее хранилище недоступно");
      boolean patched=false;report.line("Выбрано файлов: "+uris.size());
@@ -129,6 +135,7 @@ public final class AutoInstallActivity extends Activity {
        ModEngine engine=null;try{engine=new ModEngine(Environment.getExternalStorageDirectory().toPath().resolve("GTASA"));}catch(IOException ex){report.line("! Mod Loader недоступен: "+ex.getMessage());}
        if(!direct&&engine==null)report.line("! Mod Loader отсутствует. Только IMG могут быть направлены в APK.");
        int index=0;for(Uri uri:uris){
+         if(!control.checkpoint()){report.line("Очередь остановлена; уже установленные моды сохранены.");break;}
          String name="Архив "+(++index);int start=report.installed.size();
          try{
            name=display(uri);step("Архив "+index+"/"+uris.size()+" · "+((index-1)*100L/uris.size())+"% очереди\nРаспаковка: "+name);
@@ -142,9 +149,11 @@ public final class AutoInstallActivity extends Activity {
          }catch(Exception ex){report.skip(name+" · "+ex.getMessage());}
          finally{if(report.installed.size()>start)try{new InstallHistory(new File(getFilesDir(),"install-history").toPath()).save(name,new ArrayList<>(report.installed.subList(start,report.installed.size())));}catch(Exception ex){report.line("! Моды установлены, но запись истории не сохранена: "+ex.getMessage());}}
        }
-       if(report.apk.isEmpty()){
+       if(!control.seal()){report.line("APK-этап отменён. Уже установленные компоненты сохранены.");for(var x:report.apk)report.line("Не установлен в APK: "+x.path);}
+       else if(report.apk.isEmpty()){
          report.line("✓ APK и подпись пропущены: нет ресурсов для APK.");
        }else{
+         runOnUiThread(()->{if(progress!=null){progress.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);progress.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);}});
          try{
            File apk=checked(remembered());AutoApk.Plan plan=AutoApk.plan(apk,work,report.apk,report,this::step);
            if(plan.files.isEmpty()&&plan.inner.isEmpty())report.line("✓ Пересборка и подпись пропущены: нет подходящих замен.");
@@ -162,11 +171,70 @@ public final class AutoInstallActivity extends Activity {
      }
    });
  }
+ void recoveryMenu(){
+   File original=remembered();if(original==null)return;
+   try{
+     File apk=checked(original);File[] backups=apk.getParentFile().listFiles(x->x.isFile()&&x.getName().startsWith(apk.getName()+".gmm-backup-")&&x.getName().endsWith(".apk"));
+     if(backups==null||backups.length==0){alert("Нет резервных APK");return;}Arrays.sort(backups,Comparator.comparing(File::getName).reversed());
+     new AlertDialog.Builder(this).setTitle("Источник оригинальных ресурсов").setItems(Arrays.stream(backups).map(File::getName).toArray(String[]::new),(d,w)->recoveryInspect(apk,backups[w])).setNegativeButton("Отмена",null).show();
+   }catch(Exception e){alert(e.getMessage());}
+ }
+ void recoveryInspect(File original,File backup){
+   job("Сравнение APK",()->{File apk=checked(original),old=checked(backup);metadata(apk);metadata(old);byte[] expected=cert();ApkEditor.requireCert(ApkEditor.verifiedCert(apk),expected);ApkEditor.requireCert(ApkEditor.verifiedCert(old),expected);
+     List<String> names=ApkResourceRecovery.different(apk,old);return ()->{
+       if(names.isEmpty()){alert("Отличающихся ресурсов не найдено");return;}
+       boolean[] selected=new boolean[names.size()];new AlertDialog.Builder(this).setTitle("Выбери ресурсы для отката").setMultiChoiceItems(names.toArray(new String[0]),selected,(d,w,v)->selected[w]=v).setNegativeButton("Отмена",null).setPositiveButton("Восстановить",(d,w)->{
+         List<String> chosen=new ArrayList<>();for(int i=0;i<selected.length;i++)if(selected[i])chosen.add(names.get(i));if(chosen.isEmpty()){alert("Ничего не выбрано");return;}recoverResources(apk,old,chosen);
+       }).show();
+     };
+   });
+ }
+ void recoverResources(File original,File backup,List<String> chosen){
+   job("Откат ресурсов APK",()->{
+     File apk=checked(original),old=checked(backup);PackageInfo info=metadata(apk);metadata(old);byte[] expected=cert(),initial=ApkEditor.hash(apk);
+     ApkEditor.requireCert(ApkEditor.verifiedCert(apk),expected);ApkEditor.requireCert(ApkEditor.verifiedCert(old),expected);ApkEditor.Key key=WorkshopVault.load(this);ApkEditor.requireCert(key.cert.getEncoded(),expected);
+     if(apk.getUsableSpace()<apk.length()*3+256L*1024*1024)throw new IOException("Недостаточно свободного места");
+     File root=getExternalFilesDir(null);if(root==null)throw new IOException("Хранилище недоступно");
+     try(BatchWorkspace workspace=BatchWorkspace.open(root.toPath())){
+       Map<String,File> files=ApkResourceRecovery.extractSelected(old,workspace.work,chosen);
+       File unsigned=File.createTempFile(".gmm-auto-unsigned-",".apk",apk.getParentFile()),signed=null;
+       try{
+         signed=File.createTempFile(".gmm-auto-signed-",".apk",apk.getParentFile());ApkEditor.rewrite(apk,unsigned,files,this::step);step("Подпись восстановленного APK");ApkEditor.sign(unsigned,signed,key,info.applicationInfo.minSdkVersion);metadata(signed);ApkEditor.requireCert(ApkEditor.verifiedCert(signed),expected);ApkEditor.verifyContent(apk,signed,files,this::step);Files.deleteIfExists(unsigned.toPath());File prior=ApkEditor.commit(apk,signed,initial,this::step);
+         return ()->{last="Восстановлено ресурсов: "+chosen.size()+"\nПредыдущее состояние сохранено: "+prior.getName();render();installApk();};
+       }finally{Files.deleteIfExists(unsigned.toPath());if(signed!=null)Files.deleteIfExists(signed.toPath());}
+     }
+   });
+ }
  void installApk(){
+   if(!prefs().getBoolean("shizuku-install",false)){installSystem();return;}
+   if(!ShizukuGtaInstaller.ready()){alert("Shizuku недоступен. Запусти его или выбери системную установку.");return;}
+   try{if(rikka.shizuku.Shizuku.checkSelfPermission()!=PackageManager.PERMISSION_GRANTED){rikka.shizuku.Shizuku.requestPermission(INSTALL_PERMISSION);return;}installPrivileged();}
+   catch(Exception e){alert("Shizuku: "+e.getMessage());}
+ }
+ void installPrivileged(){
+   job("Установка через Shizuku",()->{
+     File apk=checked(remembered());metadata(apk);ApkEditor.requireCert(ApkEditor.verifiedCert(apk),cert());step("Android Package Manager · передача и установка GTA");
+     String result=ShizukuGtaInstaller.install(this,apk);
+     if(!"Success".equals(result))return ()->{last=result;render();alert(result+"\nПроверь установленную GTA. При необходимости используй системную установку.");};
+     metadata(apk);ApkEditor.requireCert(ApkEditor.verifiedCert(apk),cert());
+     return ()->{last="GTA: установка через Shizuku подтверждена Package Manager. "+apk.getName();render();};
+   });
+ }
+ void installSystem(){
    if(!getPackageManager().canRequestPackageInstalls()){installPending=true;try{startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception e){installPending=false;alert(e.getMessage());}return;}
    job("Проверка перед установкой",()->{File apk=checked(remembered());metadata(apk);ApkEditor.requireCert(ApkEditor.verifiedCert(apk),cert());return ()->{try{Uri u=FileProvider.getUriForFile(this,getPackageName()+".updates",apk);startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(Exception e){alert(e.getMessage());}};});
  }
  interface Task{Runnable run()throws Exception;}
  void step(String s){runOnUiThread(()->{if(alive&&progress!=null)progress.setMessage(s);});}
- void job(String title,Task task){if(busy)return;busy=true;progress=ProgressDialog.show(this,title,"Подготовка…",true,false);worker.execute(()->{try{Runnable done=task.run();runOnUiThread(()->{if(!alive)return;progress.dismiss();progress=null;busy=false;if(done!=null)done.run();});}catch(Exception e){runOnUiThread(()->{if(!alive)return;progress.dismiss();progress=null;busy=false;alert("Ошибка: "+e.getMessage());});}});}
+ void job(String title,Task task){
+   if(busy)return;busy=true;BatchControl control=queue;
+   progress=new ProgressDialog(this);progress.setTitle(title);progress.setMessage("Подготовка…");progress.setIndeterminate(true);progress.setCancelable(false);
+   if(control!=null){progress.setButton(AlertDialog.BUTTON_NEUTRAL,"Пауза",(d,w)->{});progress.setButton(AlertDialog.BUTTON_NEGATIVE,"Остановить",(d,w)->{});}
+   progress.show();
+   if(control!=null){
+     progress.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{boolean pause=control.pause();((Button)v).setText(pause?"Продолжить":"Пауза");if(pause)progress.setMessage("Пауза после текущего архива…");});
+     progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->{control.stop();v.setEnabled(false);progress.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);progress.setMessage("Остановка после текущего архива…");});
+   }
+   worker.execute(()->{try{Runnable done=task.run();runOnUiThread(()->{if(!alive)return;progress.dismiss();progress=null;queue=null;busy=false;if(done!=null)done.run();});}catch(Exception e){runOnUiThread(()->{if(!alive)return;progress.dismiss();progress=null;queue=null;busy=false;alert("Ошибка: "+e.getMessage());});}});
+ }
 }
