@@ -110,9 +110,9 @@ public final class AutoInstallActivity extends Activity {
        ModEngine engine=null;try{engine=new ModEngine(Environment.getExternalStorageDirectory().toPath().resolve("GTASA"));}catch(IOException ex){report.line("! Mod Loader недоступен: "+ex.getMessage());}
        if(!direct&&engine==null)report.line("! Mod Loader отсутствует. Только IMG могут быть направлены в APK.");
        int index=0;for(Uri uri:uris){
-         String name="Архив "+(++index);
+         String name="Архив "+(++index);int start=report.installed.size();
          try{
-           name=display(uri);step("Распаковка "+index+"/"+uris.size()+" · "+name);
+           name=display(uri);step("Архив "+index+"/"+uris.size()+" · "+((index-1)*100L/uris.size())+"% очереди\nРаспаковка: "+name);
            Path part=Files.createTempDirectory(work,"package-");List<RecursiveArchives.Item> items;
            try(InputStream in=openMod(uri)){if(in==null)throw new IOException("Нет доступа");items=RecursiveArchives.unpack(part,in,name);}
            if(engine!=null)AutoRouter.installLoader(engine,Environment.getExternalStorageDirectory().toPath(),name,items,direct,report);
@@ -121,6 +121,7 @@ public final class AutoInstallActivity extends Activity {
            // Loader-only data no longer needed. Retain APK candidates until final combined rewrite.
            Set<File> keep=new HashSet<>();for(var x:report.apk)keep.add(x.file);for(var x:items)if(!keep.contains(x.file))Files.deleteIfExists(x.file.toPath());
          }catch(Exception ex){report.skip(name+" · "+ex.getMessage());}
+         finally{if(report.installed.size()>start)try{new InstallHistory(new File(getFilesDir(),"install-history").toPath()).save(name,new ArrayList<>(report.installed.subList(start,report.installed.size())));}catch(Exception ex){report.line("! Моды установлены, но запись истории не сохранена: "+ex.getMessage());}}
        }
        if(report.apk.isEmpty()){
          report.line("✓ APK и подпись пропущены: нет ресурсов для APK.");

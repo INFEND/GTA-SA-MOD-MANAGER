@@ -76,7 +76,7 @@ public final class MainActivity extends Activity {
             search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){modQuery=s.toString();refresh.run();}public void afterTextChanged(android.text.Editable e){}});
             managed.setOnCheckedChangeListener((b,v)->{onlyManaged=v;refresh.run();});
             worker.execute(()->{try{ModEngine e=engine();List<String> active=e.list(false),off=e.list(true);ui.post(()->{if(alive&&list.isAttachedToWindow()){names.clear();states.clear();for(String n:active){names.add(n);states.add(false);}for(String n:off){names.add(n);states.add(true);}refresh.run();}});}catch(Exception ex){ui.post(()->{if(alive&&list.isAttachedToWindow())list.addView(text(message(ex),13,Color.WHITE));});}});
-            button("Обновить список",this::render);button("Корзина модов",this::trash);button("Приоритеты Mod Loader",this::priorityMenu);button("Аудит конфликтов",()->run("Проверка модов",()->engine().conflictAudit()));button("Безопасный режим · все компоненты GMM",this::safeModeMenu);
+            button("Обновить список",this::render);button("Массовое управление",this::bulkMods);button("История автоустановок",this::installHistory);button("Корзина модов",this::trash);button("Приоритеты Mod Loader",this::priorityMenu);button("Аудит конфликтов",()->run("Проверка модов",()->engine().conflictAudit()));button("Безопасный режим · все компоненты GMM",this::safeModeMenu);
             title("Скрипты");button("Управление CLEO",this::cleoList);button("Управление Lua",this::luaList);
         }else if(page==2){
             title("Импорт");button("Автоустановка · выбрать архивы",()->startActivity(new Intent(this,AutoInstallActivity.class).putExtra("pick",true)));button("APK-мастерская · автоматически",()->startActivity(new Intent(this,AutoInstallActivity.class).putExtra("direct",true)));if(!ready){label("Сначала настрой Mod Loader на главной.");return;}
@@ -327,6 +327,30 @@ public final class MainActivity extends Activity {
         ModEngine e=engine();ModBackup.id(n);Path p=(state?e.disabled:e.mods).resolve(n);if(!Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS))throw new IOException("Мод не найден");
         long bytes=0;int count=0;List<String> names=new ArrayList<>();try(var files=Files.walk(p)){for(Path x:(Iterable<Path>)files::iterator){if(!Files.isRegularFile(x,LinkOption.NOFOLLOW_LINKS))continue;if(++count>100000)throw new IOException("Лимит 100000 файлов");bytes+=Files.size(x);if(names.size()<100)names.add(p.relativize(x).toString());}}
         return n+"\n"+(state?"Отключён":"Активен")+"\nФайлов: "+count+"\nРазмер: "+formatBytes(bytes)+"\n\n"+String.join("\n",names)+(count>100?"\n… показано 100 файлов":"");
+    }
+    private void bulkMods(){
+        busy=true;worker.execute(()->{try{ModEngine e=engine();List<InstallHistory.Item> items=new ArrayList<>();List<String> labels=new ArrayList<>();Set<String> seen=new HashSet<>();
+            for(boolean off:new boolean[]{false,true})for(String n:e.list(off))if(n.startsWith(ModEngine.PREFIX)&&seen.add(n)){items.add(new InstallHistory.Item("mod",n));labels.add(n+" · "+(off?"отключён":"активен"));}
+            ui.post(()->{if(!alive)return;busy=false;if(items.isEmpty()){alert("Нет управляемых модов");return;}
+                boolean[] chosen=new boolean[items.size()];AlertDialog d=new AlertDialog.Builder(this).setTitle("Выбери моды").setMultiChoiceItems(labels.toArray(new String[0]),chosen,(q,k,v)->chosen[k]=v)
+                    .setNegativeButton("Отмена",null).setNeutralButton("Все",null).setPositiveButton("Действие",(q,k)->{List<InstallHistory.Item> selected=new ArrayList<>();for(int i=0;i<chosen.length;i++)if(chosen[i])selected.add(items.get(i));if(selected.isEmpty()){alert("Ничего не выбрано");return;}bulkAction(selected);}).create();
+                d.show();d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{Arrays.fill(chosen,true);for(int i=0;i<chosen.length;i++)d.getListView().setItemChecked(i,true);});
+            });
+        }catch(Exception ex){ui.post(()->{if(alive){busy=false;alert(message(ex));}});}});
+    }
+    private void bulkAction(List<InstallHistory.Item> items){
+        new AlertDialog.Builder(this).setTitle("Выбрано: "+items.size()).setItems(new String[]{"Включить","Отключить","В корзину"},(d,w)->new AlertDialog.Builder(this).setTitle("GTA закрыта?").setMessage("Действие затронет только выбранные папки GMM. Удаление обратимо через корзину.").setNegativeButton("Отмена",null).setPositiveButton("Выполнить",(q,k)->run("Массовое управление",()->w==2?InstallHistory.trash(engine(),items):InstallHistory.change(engine(),Environment.getExternalStorageDirectory().toPath(),items,w==0))).show()).setNegativeButton("Закрыть",null).show();
+    }
+    private void installHistory(){
+        busy=true;worker.execute(()->{try{List<InstallHistory.Receipt> rows=new InstallHistory(new File(getFilesDir(),"install-history").toPath()).list();
+            ui.post(()->{if(!alive)return;busy=false;if(rows.isEmpty()){alert("История пуста. Здесь появятся новые автоустановки.");return;}
+                String[] names=rows.stream().map(x->x.title+" · "+x.items.size()+" компонентов").toArray(String[]::new);
+                new AlertDialog.Builder(this).setTitle("История (до 300 последних пакетов)").setItems(names,(d,w)->{InstallHistory.Receipt receipt=rows.get(w);StringBuilder s=new StringBuilder("Компонентов: "+receipt.items.size()+"\n");for(int i=0;i<Math.min(80,receipt.items.size());i++){InstallHistory.Item item=receipt.items.get(i);s.append(item.type).append(" / ").append(item.name).append('\n');}
+                    s.append("\nЗакрой GTA. Откат отключает компоненты этого пакета, не удаляет их. APK восстанавливается отдельно через мастерскую.");
+                    new AlertDialog.Builder(this).setTitle(receipt.title).setMessage(s.toString()).setNegativeButton("Закрыть",null).setNeutralButton("Откат",(q,k)->run("Откат пакета",()->InstallHistory.change(engine(),Environment.getExternalStorageDirectory().toPath(),receipt.items,false))).setPositiveButton("Включить",(q,k)->run("Включение пакета",()->InstallHistory.change(engine(),Environment.getExternalStorageDirectory().toPath(),receipt.items,true))).show();
+                }).setNegativeButton("Закрыть",null).show();
+            });
+        }catch(Exception ex){ui.post(()->{if(alive){busy=false;alert(message(ex));}});}});
     }
     private void trash(){
         busy=true;worker.execute(()->{try{List<String> list=engine().trashList();ui.post(()->{if(!alive)return;busy=false;if(list.isEmpty()){alert("Корзина пуста");return;}new AlertDialog.Builder(this).setTitle("Восстановить в отключённые").setItems(list.toArray(new String[0]),(d,w)->run("Восстановление",()->"Восстановлено: "+engine().restoreTrash(list.get(w)))).setNegativeButton("Отмена",null).show();});}catch(Exception e){ui.post(()->{if(alive){busy=false;alert(message(e));}});}});
