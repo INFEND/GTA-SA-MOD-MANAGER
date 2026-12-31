@@ -26,7 +26,7 @@ final class XkiConflicts {
      try(RandomAccessFile r=new RandomAccessFile(path.toFile(),"r")){
        for(ImgImport.Item item:ImgEditor.loaderEntries(r))addEntry(out,new Entry(id,rel,item.name,path,item.offset,item.size,true));
      }
-   }else if(AmlRoutes.xkiAnimPath(rel)||AmlRoutes.xkiTexturePath(rel)||AmlRoutes.xkiDataPath(rel)){
+   }else if(AmlRoutes.xkiAnimPath(rel)||AmlRoutes.xkiTexturePath(rel)||AmlRoutes.xkiDataPath(rel)||AmlRoutes.extraXki(rel)){
      addEntry(out,new Entry(id,rel,path.getFileName().toString(),path,0,Files.size(path),false));
    }
  }
@@ -46,7 +46,7 @@ final class XkiConflicts {
  static void external(GamePaths g,Map<String,List<AmlDeployment.Member>> active,Set<String> wanted,Map<String,List<Entry>> index)throws IOException{
    if(wanted.isEmpty())return;
    AmlRoutes.Xki loader;try{loader=AmlRoutes.xki(g);}catch(IOException unavailable){return;}
-   Path root=AmlRoutes.xkiRoot(g,loader.prefix);if(!GamePaths.directory(root)||!loader.img&&!loader.anim&&!loader.textures&&!loader.data)return;
+   Path root=AmlRoutes.xkiRoot(g,loader.prefix);if(!GamePaths.directory(root)||!loader.img&&!loader.anim&&!loader.textures&&!loader.data&&!loader.fx&&!loader.text&&!loader.audio)return;
    int count=0;
    try(var walk=Files.walk(root)){for(Path file:(Iterable<Path>)walk::iterator){
      if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))continue;
@@ -60,7 +60,7 @@ final class XkiConflicts {
          if(!ImgEditor.archiveSupported(item.name)||AmlRoutes.rejected(item.name))continue;
          Entry entry=new Entry(id,rel,item.name,file,item.offset,item.size,true);if(wanted.contains(entry.key()))addEntry(index,entry);
        }}catch(IOException invalid){/* Unreadable external archive is not modified. */}
-     }else if(ImgEditor.supported(name)||ext.equals("png")||AmlRoutes.XKI_DATA.contains(name.toLowerCase(Locale.ROOT))){
+     }else if(ImgEditor.supported(name)||ext.equals("png")||AmlRoutes.XKI_DATA.contains(name.toLowerCase(Locale.ROOT))||Set.of("ide","ipl","fxp","gxt","fxt","wav","ogg","mp3","rrr").contains(ext)){
        Entry entry=new Entry(id,rel,name,file,0,Files.size(file),false);if(wanted.contains(entry.key()))addEntry(index,entry);
      }
    }}

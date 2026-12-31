@@ -14,14 +14,17 @@ final class ArchiveSupport {
  }
  interface ZipJob<T>{T read(InputStream zip)throws IOException;}
  static <T> T withZip(Path staging,InputStream in,String name,ZipJob<T> job)throws IOException{
+    return withZip(staging,in,name,ModEngine.LIMIT,ModEngine.MAX_FILES,ModEngine.LIMIT,job);
+ }
+ static <T> T withZip(Path staging,InputStream in,String name,long maximum,int maxEntries,long maxFile,ZipJob<T> job)throws IOException{
     String ext=ModEngine.extension(name);if(ext.equals("zip"))return job.read(in);
     if(!ext.equals("rar")&&!ext.equals("7z"))throw new IOException("Неизвестный формат архива");
     Path work=Files.createTempDirectory(staging,"archive-");
     try {
       Path source=work.resolve("source."+ext),zip=work.resolve("normalized.zip");
-      try(OutputStream o=Files.newOutputStream(source)){copy(in,o,ModEngine.LIMIT);}
+      try(OutputStream o=Files.newOutputStream(source)){copy(in,o,maxFile);}
       try(ZipOutputStream z=new ZipOutputStream(Files.newOutputStream(zip))){
-        Writer w=new Writer(z);
+        Writer w=new Writer(z,maximum,maxEntries,maxFile);
         if(ext.equals("7z")){
           try(SevenZFile ar=SevenZFile.builder().setFile(source.toFile()).setMaxMemoryLimitKiB(131072).get()){
             SevenZArchiveEntry x;byte[] buf=new byte[65536];
@@ -46,16 +49,18 @@ final class ArchiveSupport {
  }
  static class Writer extends OutputStream{
     final ZipOutputStream z;final Set<String> names=new HashSet<>();int count;long total,remaining;boolean open,discard;
-    Writer(ZipOutputStream z){this.z=z;}
+    final long maximum,maxFile;final int maxEntries;
+    Writer(ZipOutputStream z){this(z,ModEngine.LIMIT,ModEngine.MAX_FILES,ModEngine.LIMIT);}
+    Writer(ZipOutputStream z,long max,int entries,long file){this.z=z;maximum=max;maxEntries=entries;maxFile=file;}
     boolean start(String raw,boolean dir,long size)throws IOException{
-      if(++count>ModEngine.MAX_FILES)throw new IOException("Слишком много записей");
+      if(++count>maxEntries)throw new IOException("Слишком много записей");
       discard=ModEngine.archiveMetadata(raw);String n=discard?null:ModEngine.safePath(raw);if(dir)return false;
       if(!discard&&!names.add(n.toLowerCase(Locale.ROOT)))throw new IOException("Повтор пути");
-      if(size<0||size>ModEngine.LIMIT-total)throw new IOException("Недопустимый размер");
+      if(size<0||size>maxFile||size>maximum-total)throw new IOException("Недопустимый размер");
       remaining=size;if(!discard)z.putNextEntry(new ZipEntry(n));open=true;return true;
     }
     public void write(int b)throws IOException{write(new byte[]{(byte)b},0,1);}
-    public void write(byte[] b,int off,int len)throws IOException{if(!open||len>remaining||total+len>ModEngine.LIMIT)throw new IOException("Лимит распаковки");if(!discard)z.write(b,off,len);total+=len;remaining-=len;}
+    public void write(byte[] b,int off,int len)throws IOException{if(!open||len>remaining||total+len>maximum)throw new IOException("Лимит распаковки");if(!discard)z.write(b,off,len);total+=len;remaining-=len;}
     void finish()throws IOException{if(remaining!=0)throw new IOException("Неверный размер записи");if(!discard)z.closeEntry();open=false;discard=false;}
  }
 }

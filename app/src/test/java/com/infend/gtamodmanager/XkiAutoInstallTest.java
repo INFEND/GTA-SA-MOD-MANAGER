@@ -21,9 +21,20 @@ public class XkiAutoInstallTest {
  static byte[] col(){
    byte[] b=new byte[32];ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).put("COL3".getBytes(StandardCharsets.US_ASCII)).putInt(24);return b;
  }
- static byte[] png(){
-   byte[] b=new byte[24];ByteBuffer.wrap(b).put(new byte[]{(byte)137,80,78,71,13,10,26,10}).putInt(13).put("IHDR".getBytes(StandardCharsets.US_ASCII)).putInt(64).putInt(64);return b;
+ static void pngChunk(DataOutputStream out,String type,byte[] data)throws IOException{
+   byte[] name=type.getBytes(StandardCharsets.US_ASCII);java.util.zip.CRC32 crc=new java.util.zip.CRC32();crc.update(name);crc.update(data);
+   out.writeInt(data.length);out.write(name);out.write(data);out.writeInt((int)crc.getValue());
  }
+ static byte[] png(){return png(64);}
+ static byte[] png(int width){
+   try{
+     ByteArrayOutputStream raw=new ByteArrayOutputStream(),pixels=new ByteArrayOutputStream();DataOutputStream out=new DataOutputStream(raw);
+     out.write(new byte[]{(byte)137,80,78,71,13,10,26,10});byte[] h=ByteBuffer.allocate(13).putInt(width).putInt(64).put((byte)8).put((byte)6).array();
+     pngChunk(out,"IHDR",h);try(java.util.zip.DeflaterOutputStream zip=new java.util.zip.DeflaterOutputStream(pixels)){for(int i=0;i<64;i++)zip.write(new byte[width*4+1]);}
+     pngChunk(out,"IDAT",pixels.toByteArray());pngChunk(out,"IEND",new byte[0]);return raw.toByteArray();
+   }catch(IOException x){throw new AssertionError(x);}
+ }
+
  static Path archive(GamePaths g,String title,String file){return g.root.resolve("xkiloader/"+AmlRoutes.xkiFolder(title)+"/"+file);}
  static Map<String,byte[]> entries(Path file)throws IOException{
    Map<String,byte[]> result=new LinkedHashMap<>();

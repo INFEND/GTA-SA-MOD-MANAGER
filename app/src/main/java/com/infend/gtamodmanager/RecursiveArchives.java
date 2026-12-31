@@ -24,7 +24,7 @@ final class RecursiveArchives {
  }
  static void walk(Path work,InputStream in,String name,String prefix,int depth,Budget b,List<Item> items)throws IOException{
    if(depth>MAX_DEPTH)throw new IOException("Вложенность архивов превышает 8");
-   ArchiveSupport.withZip(work,in,name,z->{try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(z))){
+   ArchiveSupport.withZip(work,in,name,LIMIT,MAX_ENTRIES,FileOperation.MAX_FILE,z->{try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(z))){
      Set<String> seen=new HashSet<>();ZipEntry e;int files=0;
      while((e=zip.getNextEntry())!=null){
        b.entry();

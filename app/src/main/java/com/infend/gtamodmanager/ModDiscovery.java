@@ -14,8 +14,8 @@ final class ModDiscovery {
  static final String FOLDER="GTASAMODS";
  static final int MAX_SCAN=200000,MAX_ARCHIVE_ENTRIES=100000,MAX_NESTED_DEPTH=4;
  static final long NESTED_LIMIT=64L*1024*1024,TOTAL_NESTED=256L*1024*1024;
- static final Set<String> STRONG=Set.of("dff","txd","img","csi","csa","ifp","ipl","ide","col","gxt","fxt");
- static final Set<String> GAME_NAMES=Set.of("handling.cfg","vehicles.ide","peds.ide","weapon.dat","timecyc.dat","timecycp.dat","pedstats.dat","carcols.dat","carmods.dat","object.dat","surfinfo.dat","surface.dat","stream.ini","gta.dat","popcycle.dat","shopping.dat","animgrp.dat","default.ide","water.dat","water1.dat","fonts.dat","melee.dat","clothes.dat","pedgrp.dat","cargrp.dat","furnitur.dat","procobj.dat","plants.dat","colorcycle.dat","statdisp.dat","ar_stats.dat","gtasa_weapon_config.dat","main.scm","gta3.img","player.img","gta_int.img");
+ static final Set<String> STRONG=Set.of("dff","txd","img","csi","csa","ifp","ipl","ide","col","gxt","fxt","rrr","fxp");
+ static final Set<String> GAME_NAMES=Set.of("handling.cfg","vehicles.ide","peds.ide","weapon.dat","timecyc.dat","timecycp.dat","pedstats.dat","carcols.dat","carmods.dat","object.dat","surfinfo.dat","surface.dat","stream.ini","gta.dat","popcycle.dat","shopping.dat","animgrp.dat","default.ide","water.dat","water1.dat","fonts.dat","melee.dat","clothes.dat","pedgrp.dat","cargrp.dat","furnitur.dat","procobj.dat","plants.dat","colorcycle.dat","statdisp.dat","ar_stats.dat","gtasa_weapon_config.dat","effects.fxp","effects_pc.fxp","gta3.img","player.img","gta_int.img");
  static final class Result{
    int scanned,found,moved,errors;boolean limited;final List<String> lines=new ArrayList<>();
    void line(String s){if(lines.size()<100)lines.add(s);}
@@ -23,6 +23,7 @@ final class ModDiscovery {
  }
  static boolean recognizedName(String raw){
    String n=raw.replace('\\','/').toLowerCase(Locale.ROOT),leaf=n.substring(n.lastIndexOf('/')+1),ext=ModEngine.extension(leaf);
+   if(AmlRoutes.rejected(leaf))return false;
    if(STRONG.contains(ext)||GAME_NAMES.contains(leaf)||leaf.matches("[a-z0-9_]+\\.(pvr|etc|dxt)\\.(dat|toc|tmb)"))return true;
    boolean gta=n.contains("gtasa")||n.contains("gta_sa")||n.contains("gta-sa")||n.contains("san andreas")||n.contains("san_andreas")||n.contains("modloader/")||n.contains("cleo/")||n.contains("monetloader/")||n.contains("moonloader/")||n.contains("android_unprotected/")||n.contains("com.rockstargames.gtasa/")||n.contains("panmods/")||n.contains("f92plugins/")||n.contains("xkiloader/")||n.contains("texdb/");
    return gta&&(AmlRoutes.EXT.contains(ext)||ModEngine.SAFE.contains(ext)||Set.of("lua","cs","so","asi").contains(ext));
@@ -50,7 +51,7 @@ final class ModDiscovery {
        List<ZipEntry> nested=new ArrayList<>();
        Enumeration<? extends ZipEntry> entries=zip.entries();
        while(entries.hasMoreElements()){ZipEntry x=entries.nextElement();budget.entry();if(x.isDirectory())continue;String name=x.getName();if(ModEngine.archiveMetadata(name))continue;ModEngine.safePath(name);
-         if(recognizedName(name))return true;
+         if(recognizedName(filename+"/"+name))return true;
          if(archive(name)&&x.getSize()>0&&x.getSize()<=NESTED_LIMIT&&nested.size()<64)nested.add(x);
        }
        if(depth==MAX_NESTED_DEPTH)return false;
@@ -67,7 +68,7 @@ final class ModDiscovery {
        FileHeader x;while((x=ar.nextFileHeader())!=null){
          budget.entry();if(x.isDirectory()||x.isEncrypted()||x.isSplitBefore()||x.isSplitAfter())continue;
          String n=x.getFileName();if(ModEngine.archiveMetadata(n))continue;ModEngine.safePath(n);
-         if(recognizedName(n))return true;
+         if(recognizedName(filename+"/"+n))return true;
          long size=x.getFullUnpackSize();
          if(depth<MAX_NESTED_DEPTH&&archive(n)&&size>0&&size<=NESTED_LIMIT){
            budget.nested(size);Path part=Files.createTempFile(temp,"scan-",".bin");
@@ -86,7 +87,7 @@ final class ModDiscovery {
      try(SevenZFile ar=SevenZFile.builder().setFile(file.toFile()).setMaxMemoryLimitKiB(131072).get()){
        for(SevenZArchiveEntry x:ar.getEntries()){
          budget.entry();if(x.isDirectory())continue;String n=x.getName();if(ModEngine.archiveMetadata(n))continue;ModEngine.safePath(n);
-         if(recognizedName(n))return true;
+         if(recognizedName(filename+"/"+n))return true;
          if(archive(n)&&x.getSize()>0&&x.getSize()<=NESTED_LIMIT)hasNested=true;
        }
      }

@@ -29,7 +29,7 @@ final class ScopedTextures {
    return "gmm_"+AutoVersions.hex(AutoVersions.sha().digest((title.toLowerCase(Locale.ROOT)+"\n"+scope+"\n"+name).getBytes(StandardCharsets.UTF_8))).substring(0,24);
  }
  static boolean candidate(RecursiveArchives.Item i)throws IOException{
-   String leaf=i.leaf().toLowerCase(Locale.ROOT);if(!AmlRoutes.pngName(leaf)||!AmlRoutes.allowedSource(i.path))return false;
+   String leaf=i.leaf().toLowerCase(Locale.ROOT);if(LuaRoutes.context(i.path)||i.path.toLowerCase(Locale.ROOT).contains("/menu/")||!AmlRoutes.pngName(leaf)||!AmlRoutes.allowedSource(i.path))return false;
    String rel=AmlRoutes.route(i.path);
    return rel==null||rel.startsWith("files/textures/")&&!i.path.toLowerCase(Locale.ROOT).contains("files/textures/");
  }

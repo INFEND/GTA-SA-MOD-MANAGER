@@ -24,12 +24,12 @@ final class AmlRoutes {
  static final String XKI_TEXTURES="xkiloader/textures/";
  static final Set<String> XKI_ROOTS=Set.of("xkiloader","xkiloader-shared","xkiloader-files");
  static final class Xki {
-   final boolean anim,img,textures,data;
+   final boolean anim,img,textures,data,fx,text,audio;
    final String prefix,diagnostic;
    final Map<String,String> groups;
-   Xki(boolean a,boolean i,boolean t,boolean d,Map<String,String> g,String p,String detail){anim=a;img=i;textures=t;data=d;groups=g;prefix=p;diagnostic=detail;}
+   Xki(boolean a,boolean i,boolean t,boolean d,boolean f,boolean tx,boolean au,Map<String,String> g,String p,String detail){anim=a;img=i;textures=t;data=d;fx=f;text=tx;audio=au;groups=g;prefix=p;diagnostic=detail;}
    static Xki none(){return none("не обнаружен");}
-   static Xki none(String reason){return new Xki(false,false,false,false,Map.of(),"xkiloader",reason);}
+   static Xki none(String reason){return new Xki(false,false,false,false,false,false,false,Map.of(),"xkiloader",reason);}
    boolean group(String name){return enabled(groups.get(name.toLowerCase(Locale.ROOT)));}
  }
  static boolean enabled(String value){return value==null||Set.of("1","true","yes","on").contains(value.toLowerCase(Locale.ROOT));}
@@ -94,8 +94,9 @@ final class AmlRoutes {
    // is not required by its RegisterPngFile handler (some INIs omit that key).
    boolean anim=hasMarker(plugin,"[anim] Registered IFP"),img=hasMarker(plugin,"RegisterImgArchive"),
       png=hasMarker(plugin,"RegisterPngFile"),data=hasMarker(plugin,"RegisterDataFile")&&hasMarker(plugin,"BuildAndMountMergedFiles");
-   String detail=plugin.getFileName()+" · "+config.getFileName()+" · AssetsPath="+root+" · TexturePath="+(textures==null?"не задан":textures)+" · IMG="+img+", PNG="+png+", IFP="+anim+", DATA="+data;
-   return new Xki(anim,img,png,data,groups,prefix,detail);
+   boolean fx=hasMarker(plugin,"RegisterFxFile")&&hasMarker(plugin,"BuildAndMountEffectsFxp"),text=hasMarker(plugin,"RegisterTextFile"),audio=hasMarker(plugin,"RegisterAudioFile");
+   String detail=plugin.getFileName()+" · "+config.getFileName()+" · AssetsPath="+root+" · TexturePath="+(textures==null?"не задан":textures)+" · IMG="+img+", PNG="+png+", IFP="+anim+", DATA="+data+", FX="+fx+", TEXT="+text+", AUDIO="+audio;
+   return new Xki(anim,img,png,data,fx,text,audio,groups,prefix,detail);
  }
  static boolean xkiAnimations(GamePaths g)throws IOException{Xki x=xki(g);return x.anim&&x.group("animations");}
  static boolean hasMarker(Path library,String value)throws IOException{
@@ -118,6 +119,30 @@ final class AmlRoutes {
  static boolean xkiImgPath(String rel){return xkiPath(rel)&&rel.substring(rel.indexOf('/')+1).matches("gmm_[0-9a-f]{24}/[a-z0-9_+.-]+\\.img");}
  static final Set<String> XKI_DATA=Set.of("handling.cfg","vehicles.ide","peds.ide","weapon.dat","carcols.dat","carmods.dat","object.dat","default.ide","default.dat","pedgrp.dat","cargrp.dat","melee.dat","clothes.dat","shopping.dat","timecyc.dat","timecycp.dat","pedstats.dat","surfinfo.dat","surface.dat","fonts.dat","water.dat","water1.dat","popcycle.dat","plants.dat","procobj.dat","furnitur.dat","colorcycle.dat","statdisp.dat","ar_stats.dat","gtasa_weapon_config.dat");
  static boolean xkiDataPath(String rel){String[] p=rel.split("/");return p.length==4&&XKI_ROOTS.contains(p[0])&&p[1].matches("gmm_[0-9a-f]{24}")&&p[2].equals("data")&&XKI_DATA.contains(p[3]);}
+ static boolean xkiMapPath(String rel){String[] p=rel.split("/");return p.length>=5&&XKI_ROOTS.contains(p[0])&&p[1].matches("gmm_[0-9a-f]{24}")&&p[2].equals("data")&&p[3].equals("maps")&&Set.of("ide","ipl").contains(ModEngine.extension(rel));}
+ static boolean xkiFxPath(String rel){String[] p=rel.split("/");return p.length==4&&XKI_ROOTS.contains(p[0])&&p[1].matches("gmm_[0-9a-f]{24}")&&p[2].equals("models")&&Set.of("effects.fxp","effects_pc.fxp").contains(p[3]);}
+ static boolean xkiTextPath(String rel){String[] p=rel.split("/");return p.length>=4&&XKI_ROOTS.contains(p[0])&&p[1].matches("gmm_[0-9a-f]{24}")&&p[2].equals("text")&&Set.of("fxt","gxt").contains(ModEngine.extension(rel));}
+ static boolean xkiAudioPath(String rel){String[] p=rel.split("/");return p.length>=5&&XKI_ROOTS.contains(p[0])&&p[1].matches("gmm_[0-9a-f]{24}")&&p[2].equals("audio")&&Set.of("sfx","streams","earshot").contains(p[3])&&Set.of("wav","ogg","mp3").contains(ModEngine.extension(rel));}
+ static boolean xkiMenuPath(String rel){String[] p=rel.split("/");return p.length>=3&&p.length<=5&&XKI_ROOTS.contains(p[0])&&p[1].equals("menu")&&ModEngine.extension(rel).equals("png");}
+ static boolean extraXki(String rel){return xkiMapPath(rel)||xkiFxPath(rel)||xkiTextPath(rel)||xkiAudioPath(rel);}
+ static String extraRoute(String raw,String direct,Xki x,String group,File source)throws IOException{
+   if(!x.group(group))return null;
+   String leaf=source==null?"":raw.substring(raw.lastIndexOf('/')+1).toLowerCase(Locale.ROOT),ext=ModEngine.extension(raw);
+   String n="/"+raw.toLowerCase(Locale.ROOT),base=x.prefix+"/"+group+"/";
+   // Respect explicitly supplied mobile files/configs (not PC layout guesses).
+   if(n.contains("/files/")&&!n.contains("/xkiloader/"))return null;
+   if(x.fx&&Set.of("effects.fxp","effects_pc.fxp").contains(leaf))return base+"models/"+leaf;
+   int maps=n.indexOf("/data/maps/");
+   if(x.data&&maps>=0&&Set.of("ide","ipl").contains(ext)&&!(ext.equals("ipl")&&AssetFormats.binaryIpl(source)))return base+n.substring(maps+1);
+   if(x.text&&n.contains("/xkiloader/")&&Set.of("fxt","gxt").contains(ext))return base+"text/"+leaf;
+   if(x.audio&&Set.of("wav","ogg","mp3").contains(ext)){
+     for(String dir:List.of("audio/sfx/","audio/streams/","audio/earshot/")){
+       int at=n.indexOf("/"+dir);if(at>=0)return base+n.substring(at+1);
+     }
+     int ear=n.indexOf("/earshot/");if(ear>=0)return base+"audio/"+n.substring(ear+1);
+   }
+   return null;
+ }
  static boolean xkiPath(String rel){int i=rel.indexOf('/');return i>0&&XKI_ROOTS.contains(rel.substring(0,i));}
  static boolean xkiAnimPath(String rel){return xkiPath(rel)&&rel.split("/").length==3&&rel.split("/")[1].equals("animations");}
  static boolean xkiTexturePath(String rel){return xkiPath(rel)&&rel.split("/").length==3&&rel.split("/")[1].equals("textures");}
@@ -127,7 +152,7 @@ final class AmlRoutes {
    if(paths.stream().noneMatch(AmlRoutes::xkiPath))return;
    Xki x=xki(g);for(String rel:paths)if(xkiPath(rel)){
      String group=rel.split("/")[1];
-     boolean good=xkiImgPath(rel)?x.img:xkiDataPath(rel)?x.data:xkiAnimPath(rel)?x.anim:xkiTexturePath(rel)&&x.textures;
+     boolean good=xkiMenuPath(rel)?(x.img||x.anim||x.textures||x.data):xkiImgPath(rel)?x.img:(xkiDataPath(rel)||xkiMapPath(rel))?x.data:xkiFxPath(rel)?x.fx:xkiTextPath(rel)?x.text:xkiAudioPath(rel)?x.audio:xkiAnimPath(rel)?x.anim:xkiTexturePath(rel)&&x.textures;
      if(!rel.startsWith(x.prefix+"/")||!good||!x.group(group))throw new IOException("XkiLoader: поддержка/папка отключена или путь изменён: "+rel);
    }
  }
@@ -151,16 +176,16 @@ final class AmlRoutes {
      for(String x:p)if(x.equalsIgnoreCase("f92plugins"))return "files/f92plugins/"+leaf;
      return "mods/"+leaf;
    }
-   if(ext.equals("lua"))return null;
+   if(ext.equals("lua")||LuaRoutes.context(n))return null;
    if(leaf.equalsIgnoreCase("fastman92limitAdjuster_GTASA.ini")||leaf.equalsIgnoreCase("Adjustable.cfg"))return "files/"+leaf;
+   String low=leaf.toLowerCase(Locale.ROOT);
+   java.util.regex.Matcher db=AssetFormats.DB.matcher(low);
+   if(db.matches())return "files/texdb/"+db.group(1)+"/"+low;
    for(int i=0;i<p.length-1;i++){
      String k=p[i].toLowerCase(Locale.ROOT);
      if(k.equals("configs")){if(!Set.of("ini","cfg","txt","json","xml","dat","bin","png").contains(ext))return null;return "configs/"+String.join("/",Arrays.copyOfRange(p,i+1,p.length));}
      if(FOLDERS.contains(k)&&EXT.contains(ext))return "files/"+canonFolder(p[i])+"/"+String.join("/",Arrays.copyOfRange(p,i+1,p.length));
    }
-   String low=leaf.toLowerCase(Locale.ROOT);
-   java.util.regex.Matcher db=java.util.regex.Pattern.compile("([a-z0-9_]+)\\.(pvr|etc|dxt)\\.(dat|toc|tmb)").matcher(low);
-   if(db.matches())return "files/texdb/"+db.group(1)+"/"+low;
    if(ext.equals("gxt"))return "files/text/"+low;
    if(low.equals("effects.fxp")||low.equals("effects_pc.fxp"))return "files/models/"+low;
    if(Set.of("handling.cfg","vehicles.ide","peds.ide","weapon.dat","timecyc.dat","timecycp.dat","pedstats.dat","carcols.dat","carmods.dat","object.dat","surfinfo.dat","surface.dat","stream.ini","gta.dat","popcycle.dat","shopping.dat","animgrp.dat","default.ide","default.dat","water.dat","water1.dat","fonts.dat","melee.dat","clothes.dat","pedgrp.dat","cargrp.dat","furnitur.dat","procobj.dat","plants.dat","colorcycle.dat","statdisp.dat","ar_stats.dat","gtasa_weapon_config.dat").contains(leaf.toLowerCase(Locale.ROOT)))return "files/data/"+leaf.toLowerCase(Locale.ROOT);
@@ -176,27 +201,28 @@ final class AmlRoutes {
    if(p[0].equals("mods"))ok=p.length==2&&nativeName(leaf);
    else if(p[0].equals("cleo"))ok=p.length==2&&CleoManager.TYPES.contains(ext);
    else if(p[0].equals("configs"))ok=Set.of("ini","cfg","txt","json","xml","dat","bin","png").contains(ext);
-   else if(XKI_ROOTS.contains(p[0]))ok=xkiImgPath(rel)||xkiDataPath(rel)||p.length==3&&((p[1].equals("animations")&&leaf.matches("[a-z0-9_+.-]+\\.ifp"))||(p[1].equals("textures")&&pngName(leaf)));
+   else if(LuaRoutes.ROOTS.contains(p[0]))ok=LuaRoutes.RES.contains(ext);
+   else if(XKI_ROOTS.contains(p[0]))ok=xkiImgPath(rel)||xkiDataPath(rel)||extraXki(rel)||xkiMenuPath(rel)||p.length==3&&((p[1].equals("animations")&&leaf.matches("[a-z0-9_+.-]+\\.ifp"))||(p[1].equals("textures")&&pngName(leaf)));
    else if(p[0].equals("files")){
      if(p.length==2)ok=leaf.equalsIgnoreCase("fastman92limitAdjuster_GTASA.ini")||leaf.equalsIgnoreCase("Adjustable.cfg");
      else if(FOLDERS.contains(p[1].toLowerCase(Locale.ROOT)))ok=EXT.contains(ext)||p[1].equals("f92plugins")&&p.length==3&&nativeName(leaf);
    }
    if(!ok)throw new IOException("Неподдерживаемый путь AML: "+rel);return n;
  }
+ static long maxFile(String rel){return ModEngine.extension(rel).equals("img")||AssetFormats.dbPart(rel.substring(rel.lastIndexOf('/')+1))?FileOperation.MAX_FILE:ModEngine.LIMIT;}
  static void validateContent(String rel,Path file)throws IOException{
-   validate(rel);if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)<=0||Files.size(file)>(ModEngine.extension(rel).equals("img")?FileOperation.MAX_FILE:ModEngine.LIMIT))throw new IOException("Недопустимый размер: "+rel);
+   validate(rel);if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)<=0||Files.size(file)>maxFile(rel))throw new IOException("Недопустимый размер: "+rel);
    String ext=ModEngine.extension(rel);
    if(ext.equals("so"))NativeImport.validate(file);
    if(CleoManager.TYPES.contains(ext)&&rel.startsWith("cleo/")&&Files.size(file)>CleoManager.LIMIT)throw new IOException("Лимит CLEO 16 МБ");
    if(ext.equals("img")){try(RandomAccessFile f=new RandomAccessFile(file.toFile(),"r")){if(xkiImgPath(rel))ImgEditor.loaderEntries(f);else ImgImport.table(f);}}
    if(ImgEditor.supported(rel))ImgEditor.validate(file.toFile(),rel);
-   if(xkiTexturePath(rel)){byte[] h;try(InputStream in=Files.newInputStream(file)){h=in.readNBytes(24);}
-     if(h.length<24||!Arrays.equals(Arrays.copyOf(h,8),new byte[]{(byte)137,80,78,71,13,10,26,10})||!new String(h,12,4,java.nio.charset.StandardCharsets.US_ASCII).equals("IHDR"))throw new IOException("Некорректный PNG: "+rel);
-     java.nio.ByteBuffer b=java.nio.ByteBuffer.wrap(h);if(b.getInt(16)<=0||b.getInt(20)<=0||b.getInt(16)>16384||b.getInt(20)>16384)throw new IOException("Недопустимые размеры PNG: "+rel);
-   }
+   if(ext.equals("png"))AssetFormats.png(file,rel);
+   if(LuaRoutes.managed(rel))LuaRoutes.validate(rel,file);
+
  }
  static Path destination(GamePaths g,String rel)throws IOException{
-   validate(rel);String[] p=rel.split("/",2);Path base=p[0].equals("cleo")?g.cleo:XKI_ROOTS.contains(p[0])?xkiRoot(g,p[0]):g.root.resolve(p[0]);
+   validate(rel);String[] p=rel.split("/",2);Path base=p[0].equals("cleo")?g.cleo:LuaRoutes.ROOTS.contains(p[0])?LuaRoutes.root(g,p[0]):XKI_ROOTS.contains(p[0])?xkiRoot(g,p[0]):g.root.resolve(p[0]);
    if(!GamePaths.directory(g.root)||!GamePaths.directory(g.files))throw new IOException("Каталог GTA AML недоступен");
    // Validate every existing ancestor, including storage -> Android_unprotected -> root.
    Path start=g.storage, target=base.resolve(p[1]).normalize();

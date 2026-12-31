@@ -151,20 +151,45 @@ public final class AutoInstallActivity extends Activity {
      report.line("Выбрано файлов: "+uris.size());
      try(BatchWorkspace workspace=BatchWorkspace.open(root.toPath())){Path work=workspace.work;if(workspace.cleaned>0)report.line("Очищено временных папок прошлых автоустановок: "+workspace.cleaned);
        ModEngine engine=null;try{engine=paths().engine(gameVersion());}catch(IOException ex){report.line("! Каталог GTA недоступен: "+ex.getMessage());}
-       int index=0;queueProgress(0,uris.size());for(Uri uri:uris){
+       // A selected DAT/TOC/TMB set is one transaction, not independent mods.
+       List<List<Uri>> units=new ArrayList<>();Map<String,List<Uri>> dbUnits=new LinkedHashMap<>();Map<Uri,String> names=new HashMap<>();
+       for(Uri uri:uris){String n;try{n=display(uri);}catch(IOException ex){n="file";}names.put(uri,n);
+         String key=AssetFormats.dbKey(n);
+         if(amlMode()&&key!=null){
+           String bank=key.substring(0,key.lastIndexOf('.')),parent="";
+           if("file".equals(uri.getScheme()))try{parent=localFile(uri).getParent();}catch(IOException ignored){}
+           String group=parent+"\n"+bank;List<Uri> unit=dbUnits.get(group);
+           if(unit==null){unit=new ArrayList<>();dbUnits.put(group,unit);units.add(unit);}unit.add(uri);
+         }else units.add(new ArrayList<>(List.of(uri)));
+       }
+       // Attach selected bank manifest to its database batch only in the same directory.
+       Iterator<List<Uri>> it=units.iterator();while(it.hasNext()){List<Uri> unit=it.next();if(unit.size()!=1)continue;
+         Uri uri=unit.get(0);String n=names.get(uri).toLowerCase(Locale.ROOT);if(!n.endsWith(".txt"))continue;
+         String parent="";if("file".equals(uri.getScheme()))try{parent=localFile(uri).getParent();}catch(IOException ignored){}
+         List<Uri> db=dbUnits.get(parent+"\n"+n.substring(0,n.length()-4));if(db!=null&&db!=unit){db.add(uri);it.remove();}
+       }
+       int index=0,doneFiles=0;queueProgress(0,uris.size());for(List<Uri> unit:units){
          if(!control.checkpoint()){report.line("Очередь остановлена; уже установленные моды сохранены.");break;}
-         String name="Архив "+(++index);int start=report.installed.size();Path part=null;
+         String name="Пакет "+(++index);int start=report.installed.size();Path part=null;
          try{
-           name=display(uri);if(!ArchivePicker.supported(name))throw new IOException("Не поддерживается как мод: "+name);step("Архив "+index+"/"+uris.size()+" · "+((index-1)*100L/uris.size())+"% очереди\nРаспаковка: "+name);
-           part=Files.createTempDirectory(work,"package-");List<RecursiveArchives.Item> items;
-           try(InputStream in=openMod(uri)){if(in==null)throw new IOException("Нет доступа");items=RecursiveArchives.unpack(part,measured(in,uri),name);}
-           if(amlMode()&&"file".equals(uri.getScheme())&&!RecursiveArchives.FORMATS.contains(ModEngine.extension(name))&&items.size()==1){Path file=localFile(uri).toPath();Path library=paths().storage.resolve("Download/GTASAMODS");Path download=paths().storage.resolve("Download");Path base=file.startsWith(library)?library:file.startsWith(download)?download:null;if(base!=null){String rel=base.relativize(file).toString().replace('\\','/');items=List.of(new RecursiveArchives.Item(rel,items.get(0).file));}}
+           name=display(unit.get(0));if(unit.size()>1){String k=AssetFormats.dbKey(name);name=(k==null?name:k.substring(0,k.lastIndexOf('.')))+" · texdb";}
+           step("Пакет "+index+"/"+units.size()+" · "+(doneFiles*100L/uris.size())+"% очереди\nРаспаковка: "+name);
+           part=Files.createTempDirectory(work,"package-");List<RecursiveArchives.Item> items=new ArrayList<>();
+           for(Uri uri:unit){
+             String filename=display(uri);if(!ArchivePicker.supported(filename))throw new IOException("Не поддерживается как мод: "+filename);
+             List<RecursiveArchives.Item> unpacked;try(InputStream in=openMod(uri)){if(in==null)throw new IOException("Нет доступа");unpacked=RecursiveArchives.unpack(part,measured(in,uri),filename);}
+             if(amlMode()&&"file".equals(uri.getScheme())&&!RecursiveArchives.FORMATS.contains(ModEngine.extension(filename))&&unpacked.size()==1){
+               Path file=localFile(uri).toPath(),library=paths().storage.resolve("Download/GTASAMODS"),download=paths().storage.resolve("Download");Path base=file.startsWith(library)?library:file.startsWith(download)?download:null;
+               if(base!=null)unpacked=List.of(new RecursiveArchives.Item(base.relativize(file).toString().replace('\\','/'),unpacked.get(0).file));
+             }
+             items.addAll(unpacked);
+           }
            if(engine!=null)AutoRouter.installLoader(engine,Environment.getExternalStorageDirectory().toPath(),name,items,report,this::resolveConflict);
            else AutoRouter.withoutLoader(items,report);
            report.line("Пакет "+index+": "+name);
            for(InstallHistory.Item installed:report.installed.subList(start,report.installed.size()))if(installed.type.equals("mod"))try{ModPreviews.save(this,installed.name,items);}catch(Exception ex){report.line("! Миниатюра не сохранена: "+ex.getMessage());}
          }catch(Exception ex){report.skip(name+" · "+ex.getMessage());}
-         finally{if(part!=null)try{ModEngine.deleteTree(part);}catch(IOException cleanup){report.line("! Временные файлы будут очищены при завершении очереди.");}queueProgress(index,uris.size());if(report.installed.size()>start)try{new InstallHistory(new File(getFilesDir(),amlMode()?"install-history-210":"install-history").toPath()).save(name,new ArrayList<>(report.installed.subList(start,report.installed.size())));}catch(Exception ex){report.line("! Моды установлены, но запись истории не сохранена: "+ex.getMessage());}}
+         finally{if(part!=null)try{ModEngine.deleteTree(part);}catch(IOException cleanup){report.line("! Временные файлы будут очищены при завершении очереди.");}doneFiles+=unit.size();queueProgress(doneFiles,uris.size());if(report.installed.size()>start)try{new InstallHistory(new File(getFilesDir(),amlMode()?"install-history-210":"install-history").toPath()).save(name,new ArrayList<>(report.installed.subList(start,report.installed.size())));}catch(Exception ex){report.line("! Моды установлены, но запись истории не сохранена: "+ex.getMessage());}}
        }
        if(!control.seal())report.line("Очередь остановлена. Уже установленные компоненты сохранены.");
        lockQueue();

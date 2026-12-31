@@ -21,7 +21,7 @@ public class PedsPackRoutingTest {
    byte[] geometryList=chunk(0x1a,concat(chunk(1,new byte[4]),geometry));
    return chunk(16,concat(chunk(1,new byte[12]),geometryList,chunk(3,new byte[0])));
  }
- static byte[] png(int w){byte[] b=XkiAutoInstallTest.png();ByteBuffer.wrap(b).putInt(16,w);return b;}
+ static byte[] png(int w){return XkiAutoInstallTest.png(w);}
  @Test public void nestedPedsTexturesAndDffNamesAreReversible()throws Exception{
    Path dir=Files.createTempDirectory("peds-fixture");try{
      GamePaths g=IfpRoutingTest.setup(dir);XkiAutoInstallTest.loader(g);
