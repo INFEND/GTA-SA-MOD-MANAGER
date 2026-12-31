@@ -7,7 +7,13 @@ final class AutoRouter {
  static final Set<String> ROOTS=Set.of("models","data","anim","audio","text","texdb","textures","movies","scripts");
  static final Set<String> FLAT=Set.of("dff","txd","col","ifp","ipl","ide","gxt","fxp","rrr");
  static final Set<String> DOCS=Set.of("md","pdf","jpg","jpeg","webp","gif","nfo","url");
- static boolean docs(RecursiveArchives.Item x){return ModEngine.docs(x.path)||DOCS.contains(ModEngine.extension(x.leaf()));}
+ static boolean docs(RecursiveArchives.Item x){
+   String n=x.path.toLowerCase(Locale.ROOT),leaf=x.leaf().toLowerCase(Locale.ROOT);
+   if(LuaRoutes.context(n))return false;
+   if(ModEngine.docs(n)||DOCS.contains(ModEngine.extension(leaf)))return true;
+   if(("/"+n+"/").contains("/licenses/")||("/"+n+"/").contains("/documentation/"))return true;
+   String full="/"+n;return !full.contains("/configs/")&&!full.contains("/files/")&&!full.contains("/xkiloader/")&&!full.contains("/texdb/")&&Set.of("checks.json","preview.png","screenshot.png","cover.png","thumbnail.png","thumb.png").contains(leaf);
+ }
  static boolean forbidden(String n){String low=n.toLowerCase(Locale.ROOT),leaf=low.substring(low.lastIndexOf('/')+1),ext=ModEngine.extension(low);return low.contains("/android/data/")||low.startsWith("android/data/")||low.contains("/android/obb/")||low.startsWith("android/obb/")||leaf.equals("androidmanifest.xml")||leaf.equals("resources.arsc")||leaf.equals("modloader.ini")||leaf.equals("plugins.ini")||leaf.equals("main.scm")||Set.of("dex","so","dll","asi","exe","apk","jar","sh","bat","cmd","py","js","pem","pk8","p12","jks","bks","obb","scm").contains(ext);}
  static String loaderPath(String path)throws IOException{
    String n=ModEngine.safePath(path),leaf=n.substring(n.lastIndexOf('/')+1),ext=ModEngine.extension(leaf);
@@ -37,11 +43,12 @@ final class AutoRouter {
  static final class Result{
    final List<String> lines=new ArrayList<>();
    final List<InstallHistory.Item> installed=new ArrayList<>();
-   int active,skipped,resources;
+   int active,skipped,resources,ignored,externalFonts;
    void ok(String s){active++;line("✓ "+s);}
    void skip(String s){skipped++;line("✕ "+s);}
+   void ignore(String s){ignored++;line("• Служебный файл, не устанавливается: "+s);}
    void line(String s){if(lines.size()<3000)lines.add(s);}
-   String report(){return "Установлено компонентов: "+active+"\nПропущено/ошибок: "+skipped+(resources>0?"\nФайлов и записей IMG: "+resources:"")+"\n\n"+String.join("\n",lines);}
+   String report(){return "Установлено компонентов: "+active+"\nПропущено/ошибок: "+skipped+(resources>0?"\nФайлов и записей IMG: "+resources:"")+(ignored>0?"\nСлужебных файлов: "+ignored:"")+(externalFonts>0?"\nВнешних ресурсов шрифтов (загрузка требует проверки): "+externalFonts:"")+"\n\n"+String.join("\n",lines);}
  }
  static void installLoader(ModEngine engine,Path storage,String title,List<RecursiveArchives.Item> items,Result result)throws IOException{
    installLoader(engine,storage,title,items,result,null);
@@ -54,7 +61,7 @@ final class AutoRouter {
    try{
      for(RecursiveArchives.Item x:items){
        String name=x.leaf(),ext=ModEngine.extension(name);
-       if(docs(x)){continue;}
+       if(docs(x)){result.ignore(x.path);continue;}
        if(forbidden(x.path)){result.skip(x.path+" · исполняемый или системный файл, только ручная установка");continue;}
        if(CleoManager.TYPES.contains(ext)||ext.equals("lua")){scripts.add(x);continue;}
        if(isImg(name)){result.skip(x.path+" · открой отдельный IMG-редактор или извлеки DFF/TXD из IMG");continue;}
@@ -96,6 +103,7 @@ final class AutoRouter {
      if(loaderImg)result.line("• XkiLoader: готовые IMG и потоковые ресурсы → "+xki.prefix+"/"+folder);
      else if(items.stream().anyMatch(x->ImgEditor.supported(x.leaf())||isImg(x.leaf())))result.line("• IMG-загрузчик недоступен/выключен; замены только в подтверждённых внешних IMG");
      items=AssetFormats.completeDbs(items,e.aml.g,result);
+     items=FontRoutes.checkPairs(items,result);
      Map<String,ImgGroup> groups=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
      if(loaderImg&&xki.textures&&xki.group("textures"))items=ScopedTextures.prepare(items,stage.resolve(".texture-work"),title,result);
      List<RecursiveArchives.Item> unknown=new ArrayList<>();Set<String> textureDbs=new HashSet<>();
@@ -104,7 +112,7 @@ final class AutoRouter {
      for(RecursiveArchives.Item x:items){
        String leaf=x.leaf(),ext=ModEngine.extension(leaf),low=leaf.toLowerCase(Locale.ROOT);
        if(ext.equals("dff"))low=ScopedTextures.modelName(x.path,low);
-       if((ModEngine.docs(x.path)||DOCS.contains(ext))&&!LuaRoutes.context(x.path))continue;
+       if(docs(x)){result.ignore(x.path);continue;}
        try{
          if(!AmlRoutes.allowedSource(x.path)){result.skip(x.path+" · системный/неподдерживаемый путь или другая игра");continue;}
          if(ext.equals("lua")||LuaRoutes.context(x.path)){
@@ -114,6 +122,15 @@ final class AutoRouter {
          }
          String hint=AmlRoutes.imgHint(x.path);
          String rel=ext.equals("ifp")&&xki.anim&&xki.group("animations")&&AmlRoutes.ifpSource(x.path)?xki.prefix+"/animations/"+low:AmlRoutes.route(x.path,e.aml.g,false);
+         if(rel!=null&&FontRoutes.target(rel)){
+           addAml(p,seen,rel,x.file.toPath());
+           result.line("→ "+rel+" · внешний ресурс игры (чтение зависит от оверлея сборки)");
+           if(ext.equals("png")&&FontRoutes.atlas(rel)&&xki.textures&&xki.group("textures")){
+             String mirror=xki.prefix+"/textures/"+low;addAml(p,seen,mirror,x.file.toPath());
+             result.line("→ "+mirror+" · дополнительная подмена PNG через XkiLoader");
+           }
+           continue;
+         }
          String extra=AmlRoutes.extraRoute(x.path,rel,xki,folder,x.file);
          if(extra!=null){addAml(p,seen,extra,x.file.toPath());result.line("→ "+extra);continue;}
          if(ext.equals("txt")&&hint==null&&textureDbs.contains(low.substring(0,low.length()-4))&&(rel==null||rel.startsWith("files/texdb/")))rel="files/texdb/"+low.substring(0,low.length()-4)+"/"+low;
@@ -211,7 +228,7 @@ final class AutoRouter {
        AutoVersions.Outcome o=new AutoVersions(e).install(title,p,resolver);
        if(o.changed){result.installed.add(new InstallHistory.Item("mod",o.id));int count=0;
          for(String rel:p.files){if(AmlRoutes.xkiImgPath(rel))try(RandomAccessFile r=new RandomAccessFile(e.mods.resolve(o.id).resolve(rel).toFile(),"r")){count+=ImgImport.table(r).size();}catch(IOException ignored){count++;}else count++;}
-         result.resources+=count;result.ok("AML / "+o.id+" ("+p.files.size()+" файлов, "+count+" ресурсов, включён)");}
+         result.resources+=count;result.externalFonts+=(int)p.files.stream().filter(FontRoutes::target).count();result.ok("AML / "+o.id+" ("+p.files.size()+" файлов, "+count+" ресурсов, включён)");}
        result.line("• "+o.note);
      }
 

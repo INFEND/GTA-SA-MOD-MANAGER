@@ -24,6 +24,7 @@ final class ModDiscovery {
  static boolean recognizedName(String raw){
    String n=raw.replace('\\','/').toLowerCase(Locale.ROOT),leaf=n.substring(n.lastIndexOf('/')+1),ext=ModEngine.extension(leaf);
    if(AmlRoutes.rejected(leaf))return false;
+   if(FontRoutes.route(n)!=null&&FontRoutes.fontExt(ext))return true;
    if(STRONG.contains(ext)||GAME_NAMES.contains(leaf)||leaf.matches("[a-z0-9_]+\\.(pvr|etc|dxt)\\.(dat|toc|tmb)"))return true;
    boolean gta=n.contains("gtasa")||n.contains("gta_sa")||n.contains("gta-sa")||n.contains("san andreas")||n.contains("san_andreas")||n.contains("modloader/")||n.contains("cleo/")||n.contains("monetloader/")||n.contains("moonloader/")||n.contains("android_unprotected/")||n.contains("com.rockstargames.gtasa/")||n.contains("panmods/")||n.contains("f92plugins/")||n.contains("xkiloader/")||n.contains("texdb/");
    return gta&&(AmlRoutes.EXT.contains(ext)||ModEngine.SAFE.contains(ext)||Set.of("lua","cs","so","asi").contains(ext));

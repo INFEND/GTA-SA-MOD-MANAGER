@@ -118,7 +118,7 @@ final class AmlDeployment {
    Map<String,List<Member>> active=stacks(readOrder());List<ConflictGuard.Hit> hits=new ArrayList<>();
    for(String rel:p.files){AmlRoutes.validate(rel);Path src=p.dir.resolve(rel);String k=key(rel);List<Member> others=active.getOrDefault(k,List.of());
      for(Member m:others)if(!m.id.equals(excluded)&&!ConflictGuard.same(src,m.src))hits.add(new ConflictGuard.Hit(m.id,k,m.rel));
-     if(others.isEmpty()&&(rel.startsWith("mods/")||rel.startsWith("cleo/")||LuaRoutes.managed(rel)||rel.startsWith("configs/"))){Path dst=AmlRoutes.destination(g,rel);if(Files.isRegularFile(dst,LinkOption.NOFOLLOW_LINKS)&&!ConflictGuard.same(src,dst))hits.add(new ConflictGuard.Hit("Внешний файл: "+rel,k,rel));}
+     if(others.isEmpty()&&(rel.startsWith("mods/")||rel.startsWith("cleo/")||LuaRoutes.managed(rel)||rel.startsWith("configs/")||FontRoutes.target(rel))){Path dst=AmlRoutes.destination(g,rel);if(Files.isRegularFile(dst,LinkOption.NOFOLLOW_LINKS)&&!ConflictGuard.same(src,dst))hits.add(new ConflictGuard.Hit("Внешний файл: "+rel,k,rel));}
      if(hits.size()>1000)throw new IOException("Слишком много конфликтов AML");
    }hits.addAll(XkiConflicts.hits(g,active,p,excluded));if(hits.size()>1000)throw new IOException("Слишком много конфликтов AML");return hits;
  }
@@ -126,7 +126,7 @@ final class AmlDeployment {
    Map<String,List<String>> result=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
    Map<String,List<Member>> active=stacks(readOrder());
    for(var entry:active.entrySet()){List<Member> all=entry.getValue();Map<String,String> hashes=new HashMap<>();if(all.size()>1){for(Member a:all)hashes.put(a.id,digest(a.src));for(Member a:all)for(Member b:all)if(!a.id.equals(b.id)&&!hashes.get(a.id).equals(hashes.get(b.id)))ConflictGuard.addReason(result,a.id,a.rel+" · разные данные с "+b.id+"; применяется "+top(all).id);}
-     if(!all.isEmpty()){Member a=top(all);Path dst=AmlRoutes.destination(g,a.rel);Path original=baseline(entry.getKey());if((a.rel.startsWith("mods/")||a.rel.startsWith("cleo/")||LuaRoutes.managed(a.rel)||a.rel.startsWith("configs/"))&&Files.isRegularFile(original,LinkOption.NOFOLLOW_LINKS)&&!ConflictGuard.same(original,a.src))ConflictGuard.addReason(result,a.id,a.rel+" · заменён внешний файл, оригинал сохранён");if(!digest(dst).equals(digest(a.src)))ConflictGuard.addReason(result,a.id,a.rel+" · фактический файл изменён или отсутствует");}
+     if(!all.isEmpty()){Member a=top(all);Path dst=AmlRoutes.destination(g,a.rel);Path original=baseline(entry.getKey());if((a.rel.startsWith("mods/")||a.rel.startsWith("cleo/")||LuaRoutes.managed(a.rel)||a.rel.startsWith("configs/")||FontRoutes.target(a.rel))&&Files.isRegularFile(original,LinkOption.NOFOLLOW_LINKS)&&!ConflictGuard.same(original,a.src))ConflictGuard.addReason(result,a.id,a.rel+" · заменён внешний файл, оригинал сохранён");if(!digest(dst).equals(digest(a.src)))ConflictGuard.addReason(result,a.id,a.rel+" · фактический файл изменён или отсутствует");}
    }XkiConflicts.audit(g,active,result);return result;
  }
  boolean owns(String rel)throws IOException{return stacks(readOrder()).containsKey(key(rel));}

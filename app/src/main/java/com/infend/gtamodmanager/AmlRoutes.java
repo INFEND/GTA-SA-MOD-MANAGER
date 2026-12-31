@@ -6,7 +6,7 @@ import java.util.*;
 /** Package paths are explicit relative targets, never the old modloader layout. */
 final class AmlRoutes {
  static final Set<String> FOLDERS=Set.of("models","data","anim","audio","text","texdb","textures","movies","scripts","panmods","f92plugins");
- static final Set<String> EXT=Set.of("dff","txd","png","col","ifp","ipl","ide","cfg","dat","gxt","fxp","rrr","ini","txt","wav","mp3","toc","tmb","bin","img","xml","json","dds","ogg","fxt","pak","db","idx");
+ static final Set<String> EXT=Set.of("dff","txd","png","col","ifp","ipl","ide","cfg","dat","gxt","fxp","rrr","ini","txt","wav","mp3","toc","tmb","bin","img","xml","json","dds","ogg","fxt","pak","db","idx","ttf","otf","met");
  static final Set<String> BLOCK=Set.of("androidmanifest.xml","resources.arsc","main.scm","script.img","modloader.ini","modloadercore.ini","plugins.ini","libgame.so","libgtasa.so","libaml.so","libmodloader.so","libcleo.so","libcleo64.so","libshadowhook.so","libfastman92limitadjuster.so","libmonetloader.so","gamesave.mls","gta_sa.set","gtasatelem.set","cinfo.bin");
  static String canonFolder(String n){return n.equalsIgnoreCase("panmods")?"PanMods":n.toLowerCase(Locale.ROOT);}
  static boolean nativeName(String leaf){return !leaf.contains("/")&&leaf.toLowerCase(Locale.ROOT).matches("lib[a-z0-9_.+-]+\\.so")&&ModBackup.nativeFile(leaf)&&!BLOCK.contains(leaf.toLowerCase(Locale.ROOT))&&!leaf.toLowerCase(Locale.ROOT).contains("limitadjuster");}
@@ -177,6 +177,8 @@ final class AmlRoutes {
      return "mods/"+leaf;
    }
    if(ext.equals("lua")||LuaRoutes.context(n))return null;
+   String font=FontRoutes.route(n);if(font!=null)return font;
+   if(FontRoutes.fontExt(ext))return null;
    if(leaf.equalsIgnoreCase("fastman92limitAdjuster_GTASA.ini")||leaf.equalsIgnoreCase("Adjustable.cfg"))return "files/"+leaf;
    String low=leaf.toLowerCase(Locale.ROOT);
    java.util.regex.Matcher db=AssetFormats.DB.matcher(low);
@@ -204,7 +206,9 @@ final class AmlRoutes {
    else if(LuaRoutes.ROOTS.contains(p[0]))ok=LuaRoutes.RES.contains(ext);
    else if(XKI_ROOTS.contains(p[0]))ok=xkiImgPath(rel)||xkiDataPath(rel)||extraXki(rel)||xkiMenuPath(rel)||p.length==3&&((p[1].equals("animations")&&leaf.matches("[a-z0-9_+.-]+\\.ifp"))||(p[1].equals("textures")&&pngName(leaf)));
    else if(p[0].equals("files")){
-     if(p.length==2)ok=leaf.equalsIgnoreCase("fastman92limitAdjuster_GTASA.ini")||leaf.equalsIgnoreCase("Adjustable.cfg");
+     if(FontRoutes.target(rel))ok=true;
+     else if(FontRoutes.fontExt(ext))ok=false;
+     else if(p.length==2)ok=leaf.equalsIgnoreCase("fastman92limitAdjuster_GTASA.ini")||leaf.equalsIgnoreCase("Adjustable.cfg");
      else if(FOLDERS.contains(p[1].toLowerCase(Locale.ROOT)))ok=EXT.contains(ext)||p[1].equals("f92plugins")&&p.length==3&&nativeName(leaf);
    }
    if(!ok)throw new IOException("Неподдерживаемый путь AML: "+rel);return n;
@@ -218,6 +222,7 @@ final class AmlRoutes {
    if(ext.equals("img")){try(RandomAccessFile f=new RandomAccessFile(file.toFile(),"r")){if(xkiImgPath(rel))ImgEditor.loaderEntries(f);else ImgImport.table(f);}}
    if(ImgEditor.supported(rel))ImgEditor.validate(file.toFile(),rel);
    if(ext.equals("png"))AssetFormats.png(file,rel);
+   if(FontRoutes.target(rel))FontRoutes.validate(rel,file);
    if(LuaRoutes.managed(rel))LuaRoutes.validate(rel,file);
 
  }
