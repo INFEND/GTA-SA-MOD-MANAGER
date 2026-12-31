@@ -9,6 +9,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PedsPackRoutingTest {
+ static void writeString(Path path,String value)throws IOException{Files.write(path,value.getBytes(StandardCharsets.UTF_8));}
  static byte[] concat(byte[]... all)throws IOException{ByteArrayOutputStream out=new ByteArrayOutputStream();for(byte[] a:all)out.write(a);return out.toByteArray();}
  static byte[] chunk(int id,byte[] data){return ByteBuffer.allocate(data.length+12).order(ByteOrder.LITTLE_ENDIAN).putInt(id).putInt(data.length).putInt(0x1803ffff).put(data).array();}
  static byte[] string(String val){byte[] raw=val.getBytes(StandardCharsets.US_ASCII);return chunk(2,Arrays.copyOf(raw,(raw.length+4)&~3));}
@@ -24,7 +25,7 @@ public class PedsPackRoutingTest {
  @Test public void nestedPedsTexturesAndDffNamesAreReversible()throws Exception{
    Path dir=Files.createTempDirectory("peds-fixture");try{
      GamePaths g=IfpRoutingTest.setup(dir);XkiAutoInstallTest.loader(g);
-     Files.writeString(g.configs.resolve("XkiiGnss.xkiloader.ini"),"[General]\nAssetsPath = \""+g.root.resolve("xkiloader")+"/\"\nEnable=1\n");
+     writeString(g.configs.resolve("XkiiGnss.xkiloader.ini"),"[General]\nAssetsPath = \""+g.root.resolve("xkiloader")+"/\"\nEnable=1\n");
      Files.delete(g.root.resolve("xkiloader"));assertTrue(AmlRoutes.xki(g).textures);
      Map<String,byte[]> pack=new LinkedHashMap<>();
      pack.put("GTAV Peds Pack/bmycg.zip",AutoRouterTest.archive(Map.of("bmycg/bmycg..dff",model("body"),"bmycg/to gta3.txt as without alpha/body.png",png(32),"bmycg/to gta3.tzt as with alpha/hair.png",png(64),"bmycg/Without alpha/akoo jeans.png",png(128))));
@@ -43,7 +44,7 @@ public class PedsPackRoutingTest {
  @Test public void fullSizeReportedShapeUsesSharedPathWithoutOriginalImg()throws Exception{
    Path dir=Files.createTempDirectory("peds-169");try{
      GamePaths g=IfpRoutingTest.setup(dir);XkiAutoInstallTest.loader(g);
-     Files.writeString(g.configs.resolve("XkiiGnss.xkiloader.ini"),"[General]\nAssetsPath=/sdcard/xkiloader/\nEnable=1\nTexturePath=/sdcard/xkiloader/textures\n");
+     writeString(g.configs.resolve("XkiiGnss.xkiloader.ini"),"[General]\nAssetsPath=/sdcard/xkiloader/\nEnable=1\nTexturePath=/sdcard/xkiloader/textures\n");
      assertEquals("xkiloader-shared",AmlRoutes.xki(g).prefix);
      Map<String,byte[]> pack=new LinkedHashMap<>();String[] names={"andre","dwayne","emmet","janitor","lapd1","maccer","ballas1","ballas2","ballas3","bb","bbthin","bfori","bfost","bfybe","bikera","bmocd","bmochil","bmybe","bmycg","bmycon","bmycr","bmydj","bmydrug","bmypimp","fam1","fam2","fam3"};
      int texture=0;
@@ -56,7 +57,7 @@ public class PedsPackRoutingTest {
      AutoRouter.Result r=IfpRoutingTest.install(g,e,title,pack,null);assertEquals(r.report(),0,r.skipped);assertEquals(169,r.resources);
      Path img=g.storage.resolve("xkiloader/"+AmlRoutes.xkiFolder(title)+"/gmm-stream.img");assertEquals(27,XkiAutoInstallTest.entries(img).size());
      assertFalse(Files.exists(g.files.resolve("models/gta3.img")));assertFalse(Files.exists(g.root.resolve("xkiloader/textures/t0.png")));
-     String id=e.list(false).get(0);Files.writeString(g.configs.resolve("XkiiGnss.xkiloader.ini"),"[General]\nAssetsPath="+g.root.resolve("xkiloader")+"\n");
+     String id=e.list(false).get(0);writeString(g.configs.resolve("XkiiGnss.xkiloader.ini"),"[General]\nAssetsPath="+g.root.resolve("xkiloader")+"\n");
      e.toggle(id,false);assertFalse(Files.exists(img));assertFalse(Files.exists(g.storage.resolve("xkiloader/textures/t0.png")));
      try{e.toggle(id,true);fail("Changed root must not enable old mod");}catch(IOException expected){}
    }finally{ModEngine.deleteTree(dir);}
