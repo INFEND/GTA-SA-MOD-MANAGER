@@ -91,15 +91,18 @@ final class AutoRouter {
    try{
      AmlRoutes.Xki xki=AmlRoutes.Xki.none();
      try{xki=AmlRoutes.xki(e.aml.g);}catch(IOException ex){result.line("! XkiLoader: "+ex.getMessage());}
+     result.line("• XkiLoader: "+xki.diagnostic);
      String folder=AmlRoutes.xkiFolder(title);boolean loaderImg=xki.img&&xki.group(folder);
-     if(loaderImg)result.line("• XkiLoader: готовые IMG и потоковые ресурсы → xkiloader/"+folder);
+     if(loaderImg)result.line("• XkiLoader: готовые IMG и потоковые ресурсы → "+xki.prefix+"/"+folder);
      else if(items.stream().anyMatch(x->ImgEditor.supported(x.leaf())||isImg(x.leaf())))result.line("• IMG-загрузчик недоступен/выключен; замены только в подтверждённых внешних IMG");
      Map<String,ImgGroup> groups=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+     if(loaderImg&&xki.textures&&xki.group("textures"))items=ScopedTextures.prepare(items,stage.resolve(".texture-work"),title,result);
      List<RecursiveArchives.Item> unknown=new ArrayList<>();Set<String> textureDbs=new HashSet<>();
      java.util.regex.Pattern dbPattern=java.util.regex.Pattern.compile("([a-z0-9_]+)\\.(pvr|etc|dxt)\\.(dat|toc|tmb)");
      for(var item:items){var m=dbPattern.matcher(item.leaf().toLowerCase(Locale.ROOT));if(m.matches())textureDbs.add(m.group(1));}
      for(RecursiveArchives.Item x:items){
        String leaf=x.leaf(),ext=ModEngine.extension(leaf),low=leaf.toLowerCase(Locale.ROOT);
+       if(ext.equals("dff"))low=ScopedTextures.modelName(x.path,low);
        if(ModEngine.docs(x.path)||DOCS.contains(ext))continue;
        try{
          if(!AmlRoutes.allowedSource(x.path)){result.skip(x.path+" · системный/неподдерживаемый путь или другая игра");continue;}
@@ -150,12 +153,12 @@ final class AutoRouter {
          // files/texdb or plugin configuration locations.
          if(ext.equals("png")&&xki.textures&&xki.group("textures")&&(rel==null||rel.startsWith("files/textures/")&&!x.path.toLowerCase(Locale.ROOT).contains("files/textures/"))){
            if(Set.of("preview.png","screenshot.png","cover.png","readme.png").contains(low)&&rel==null)continue;
-           if(low.matches("[a-z0-9_+.-]+\\.png"))rel=AmlRoutes.XKI_TEXTURES+low;
+           if(AmlRoutes.pngName(low))rel=xki.prefix+"/textures/"+low;
          }
          // PC handling/IDE/data snippets must be merged by the loader, not
          // blindly substituted for a full mobile data file. Explicit mobile
          // files/data paths are still respected.
-         if(xki.data&&xki.group(folder)&&hint==null&&AmlRoutes.XKI_DATA.contains(low)&&(rel==null||rel.startsWith("files/data/"))&&!("/"+x.path.toLowerCase(Locale.ROOT)).contains("/files/data/"))rel="xkiloader/"+folder+"/data/"+low;
+         if(xki.data&&xki.group(folder)&&hint==null&&AmlRoutes.XKI_DATA.contains(low)&&(rel==null||rel.startsWith("files/data/"))&&!("/"+x.path.toLowerCase(Locale.ROOT)).contains("/files/data/"))rel=xki.prefix+"/"+folder+"/data/"+low;
          if(rel!=null){addAml(p,seen,rel,x.file.toPath());result.line("→ "+rel);continue;}
          if(ImgEditor.supported(leaf)){flatModels.add(x);continue;}
          if(Set.of("dat","cfg","ide","ipl","rrr","fxp","gxt","toc","tmb","bin","png","dds").contains(ext)){unknown.add(x);continue;}
@@ -165,7 +168,7 @@ final class AutoRouter {
      // Keep generated archives separate by original IMG name; independent
      // packages do not overwrite each other's physical archives.
      for(var entry:groups.entrySet()){
-       ImgGroup group=entry.getValue();String target="xkiloader/"+folder+"/"+entry.getKey();
+       ImgGroup group=entry.getValue();String target=xki.prefix+"/"+folder+"/"+entry.getKey();
        Path temp=null;try{
          File source=group.supplied==null?null:group.supplied.file;
          if(!group.changes.isEmpty()){
@@ -182,6 +185,7 @@ final class AutoRouter {
      if(!unknown.isEmpty())routeExistingLoose(e,p,seen,unknown,result);
      // Patch existing external IMG only when a resource has a unique exact target.
      if(!flatModels.isEmpty())routeExternalImg(e,p,seen,flatModels,result);
+     ModEngine.deleteTree(stage.resolve(".texture-work"));
      if(!p.files.isEmpty()){
        AutoVersions.Outcome o=new AutoVersions(e).install(title,p,resolver);
        if(o.changed){result.installed.add(new InstallHistory.Item("mod",o.id));int count=0;
@@ -235,7 +239,10 @@ final class AutoRouter {
  }
  static void addAml(ModEngine.Plan plan,Set<String> seen,String rel,Path src)throws IOException{
    AmlRoutes.validateContent(rel,src);String key=rel.toLowerCase(Locale.ROOT);
-   if(!seen.add(key))throw new IOException("Повтор целевого пути: "+rel);
+   if(!seen.add(key)){
+     Path previous=plan.dir.resolve(rel);if(Files.isRegularFile(previous)&&ConflictGuard.same(previous,src))return;
+     throw new IOException("Разные файлы для одного ресурса: "+rel);
+   }
    Path dst=plan.dir.resolve(rel);Files.createDirectories(dst.getParent());
    try{Files.copy(src,dst);plan.files.add(rel);}catch(IOException ex){seen.remove(key);Files.deleteIfExists(dst);throw ex;}
  }

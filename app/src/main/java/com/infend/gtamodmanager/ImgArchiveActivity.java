@@ -53,7 +53,12 @@ public final class ImgArchiveActivity extends Activity {
    String rel=base.toPath().relativize(f.toPath()).toString().replace('\\','/');
    if(rel.toLowerCase(Locale.ROOT).startsWith("android_unprotected/obb/"))throw new IOException("OBB не изменяются");
    GamePaths g=new GamePaths(base.toPath());
-   if(f.toPath().startsWith(g.root)){
+   String xkiTarget=null;
+   for(String prefix:AmlRoutes.XKI_ROOTS){Path r=AmlRoutes.xkiRoot(g,prefix);if(f.toPath().startsWith(r))xkiTarget=prefix+"/"+r.relativize(f.toPath()).toString().replace('\\','/');}
+   if(xkiTarget!=null){
+     if(!g.ready())throw new IOException("Каталог GTA недоступен");
+     if(new ModEngine(g).aml.owns(xkiTarget))throw new IOException("IMG принадлежит активному моду. Сначала отключи мод в менеджере.");
+   }else if(f.toPath().startsWith(g.root)){
      if(!f.toPath().startsWith(g.files)&&!f.toPath().startsWith(g.root.resolve("xkiloader")))throw new IOException("Для GTA разрешены только IMG в files или xkiloader");
      if(!g.ready())throw new IOException("Каталог GTA недоступен");
      String target=g.root.relativize(f.toPath()).toString().replace('\\','/');

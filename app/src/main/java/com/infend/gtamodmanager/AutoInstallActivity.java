@@ -146,6 +146,8 @@ public final class AutoInstallActivity extends Activity {
    if(busy)return;BatchControl control=new BatchControl();queue=control;
    job("Автоматическая установка",()->{
      AutoRouter.Result report=new AutoRouter.Result();File root=getExternalFilesDir(null);if(root==null)throw new IOException("Внешнее хранилище недоступно");
+     report.line("GTA SA MOD MANAGER "+BuildConfig.VERSION_NAME);
+     report.line("Версия GTA: "+gameVersion());
      report.line("Выбрано файлов: "+uris.size());
      try(BatchWorkspace workspace=BatchWorkspace.open(root.toPath())){Path work=workspace.work;if(workspace.cleaned>0)report.line("Очищено временных папок прошлых автоустановок: "+workspace.cleaned);
        ModEngine engine=null;try{engine=paths().engine(gameVersion());}catch(IOException ex){report.line("! Каталог GTA недоступен: "+ex.getMessage());}

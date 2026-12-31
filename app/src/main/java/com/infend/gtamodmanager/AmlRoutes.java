@@ -12,7 +12,7 @@ final class AmlRoutes {
  static boolean nativeName(String leaf){return !leaf.contains("/")&&leaf.toLowerCase(Locale.ROOT).matches("lib[a-z0-9_.+-]+\\.so")&&ModBackup.nativeFile(leaf)&&!BLOCK.contains(leaf.toLowerCase(Locale.ROOT))&&!leaf.toLowerCase(Locale.ROOT).contains("limitadjuster");}
  static boolean rejected(String leaf){String n=leaf.toLowerCase(Locale.ROOT);return BLOCK.contains(n)||n.matches("gtasasf[0-9]+\\.b")||Set.of("obb","apk","dex","dll","asi","exe","sh","bat","cmd","jar","scm","jks","p12","pem","luac","py","js").contains(ModEngine.extension(n));}
  // XkiLoader 1.5 scans IFP files below General/AssetsPath and registers by name.
- // Only the user's verified AML-local root is supported; never silently guess another root.
+ // Persist the selected root in the target key; rollback must not follow a changed INI.
  static final String XKI_ANIM="xkiloader/animations/";
  static boolean ifpSource(String raw)throws IOException{
    String n=ModEngine.safePath(raw).toLowerCase(Locale.ROOT);
@@ -22,48 +22,80 @@ final class AmlRoutes {
    return parts[parts.length-1].matches("[a-z0-9_+.-]+\\.ifp");
  }
  static final String XKI_TEXTURES="xkiloader/textures/";
+ static final Set<String> XKI_ROOTS=Set.of("xkiloader","xkiloader-shared","xkiloader-files");
  static final class Xki {
    final boolean anim,img,textures,data;
+   final String prefix,diagnostic;
    final Map<String,String> groups;
-   Xki(boolean a,boolean i,boolean t,boolean d,Map<String,String> g){anim=a;img=i;textures=t;data=d;groups=g;}
-   static Xki none(){return new Xki(false,false,false,false,Map.of());}
-   boolean group(String name){String value=groups.get(name.toLowerCase(Locale.ROOT));return value==null||Set.of("1","true","yes","on").contains(value.toLowerCase(Locale.ROOT));}
+   Xki(boolean a,boolean i,boolean t,boolean d,Map<String,String> g,String p,String detail){anim=a;img=i;textures=t;data=d;groups=g;prefix=p;diagnostic=detail;}
+   static Xki none(){return none("не обнаружен");}
+   static Xki none(String reason){return new Xki(false,false,false,false,Map.of(),"xkiloader",reason);}
+   boolean group(String name){return enabled(groups.get(name.toLowerCase(Locale.ROOT)));}
  }
  static boolean enabled(String value){return value==null||Set.of("1","true","yes","on").contains(value.toLowerCase(Locale.ROOT));}
+ static String iniValue(String v){v=v.trim();int i=v.indexOf(" ;");int j=v.indexOf(" #");if(i>=0)v=v.substring(0,i);if(j>=0&&j<v.length())v=v.substring(0,j);v=v.trim();if(v.length()>1&&((v.startsWith("\"")&&v.endsWith("\""))||(v.startsWith("'")&&v.endsWith("'"))))v=v.substring(1,v.length()-1).trim();return v;}
  static String normalizedAssets(String value){
    if(value==null)return "";
+   value=iniValue(value);
    while(value.endsWith("/"))value=value.substring(0,value.length()-1);
-   if(value.startsWith("/sdcard/"))value="/storage/emulated/0/"+value.substring(8);
+   for(String alias:List.of("/sdcard/","/storage/self/primary/","/mnt/sdcard/"))if(value.startsWith(alias))return "/storage/emulated/0/"+value.substring(alias.length());
    return value;
  }
+ static Path xkiRoot(GamePaths g,String prefix){
+   if(prefix.equals("xkiloader-shared"))return g.storage.resolve("xkiloader");
+   if(prefix.equals("xkiloader-files"))return g.files.resolve("xkiloader");
+   return g.root.resolve("xkiloader");
+ }
+ static String xkiPrefix(GamePaths g,String assets){
+   String n=normalizedAssets(assets);
+   for(String prefix:XKI_ROOTS){
+     Path root=xkiRoot(g,prefix);String abs=root.toString(),android="/storage/emulated/0/"+g.storage.relativize(root).toString().replace('\\','/');
+     if(n.equalsIgnoreCase(abs)||n.equalsIgnoreCase(android))return prefix;
+   }return null;
+ }
  static Xki xki(GamePaths g)throws IOException{
-   Path plugin=destination(g,"mods/libXkiLoader64.so");
-   if(!Files.isRegularFile(plugin,LinkOption.NOFOLLOW_LINKS)){
-     plugin=destination(g,"mods/libXkiLoader.so");
-     if(!Files.isRegularFile(plugin,LinkOption.NOFOLLOW_LINKS))return Xki.none();
+   Path plugin=null;
+   for(String name:List.of("libXkiLoader64.so","libXkiLoader.so")){
+     Path candidate=destination(g,"mods/"+name);if(Files.isRegularFile(candidate,LinkOption.NOFOLLOW_LINKS)){plugin=candidate;break;}
    }
+   if(plugin==null&&GamePaths.directory(g.mods))try(var files=Files.list(g.mods)){
+     List<Path> found=files.filter(f->Files.isRegularFile(f,LinkOption.NOFOLLOW_LINKS)&&f.getFileName().toString().toLowerCase(Locale.ROOT).matches("lib[a-z0-9_.+-]*xkiloader[a-z0-9_.+-]*\\.so")).limit(3).collect(java.util.stream.Collectors.toList());
+     if(found.size()==1)plugin=found.get(0);else if(found.size()>1)return Xki.none("найдено несколько библиотек XkiLoader");
+   }
+   if(plugin==null)return Xki.none("не найден libXkiLoader*.so в "+g.mods);
    NativeImport.validate(plugin);
    Path config=destination(g,"configs/XkiiGnss.xkiloader.ini");
-   if(!Files.isRegularFile(config,LinkOption.NOFOLLOW_LINKS)||Files.size(config)>256*1024)return Xki.none();
+   if(!Files.isRegularFile(config,LinkOption.NOFOLLOW_LINKS)&&GamePaths.directory(g.configs))try(var files=Files.list(g.configs)){
+     List<Path> found=files.filter(f->Files.isRegularFile(f,LinkOption.NOFOLLOW_LINKS)&&f.getFileName().toString().toLowerCase(Locale.ROOT).matches("(?:.*\\.)?xkiloader\\.ini")).limit(3).collect(java.util.stream.Collectors.toList());
+     if(found.size()==1)config=found.get(0);else if(found.size()>1)return Xki.none("найдено несколько конфигов XkiLoader");
+   }
+   if(!Files.isRegularFile(config,LinkOption.NOFOLLOW_LINKS)||Files.size(config)>256*1024)return Xki.none("найден "+plugin.getFileName()+", но нет читаемого XkiiGnss.xkiloader.ini");
    String section="",assets=null,textures=null,on=null;Map<String,String> groups=new HashMap<>();
    for(String line:Files.readAllLines(config,java.nio.charset.StandardCharsets.UTF_8)){
      line=line.replace("\uFEFF","").trim();
      if(line.isEmpty()||line.startsWith(";")||line.startsWith("#"))continue;
      if(line.startsWith("[")&&line.endsWith("]")){section=line.substring(1,line.length()-1).trim();continue;}
      int split=line.indexOf('=');if(split<0)continue;
-     String key=line.substring(0,split).trim(),value=line.substring(split+1).trim();
+     String key=line.substring(0,split).trim(),value=iniValue(line.substring(split+1));
      if(section.equalsIgnoreCase("Mods"))groups.put(key.toLowerCase(Locale.ROOT),value);
      if(!section.equalsIgnoreCase("General"))continue;
      if(key.equalsIgnoreCase("AssetsPath"))assets=value;
      else if(key.equalsIgnoreCase("TexturePath"))textures=value;
      else if(key.equalsIgnoreCase("Enable"))on=value;
    }
-   String expected=g.root.resolve("xkiloader").toString();
-   if(!enabled(on)||!normalizedAssets(assets).equals(expected)||!GamePaths.directory(destination(g,XKI_ANIM+"ped.ifp").getParent().getParent()))return Xki.none();
-   // Detect real exported support in the supplied ARM64 build, not merely its filename.
+   if(!enabled(on))return Xki.none("загрузчик отключён: General/Enable="+on);
+   if(assets==null&&hasMarker(plugin,"/sdcard/xkiloader"))assets="/sdcard/xkiloader";
+   String prefix=xkiPrefix(g,assets);
+   if(prefix==null)return Xki.none("неподдерживаемый AssetsPath: "+assets+"; проверь "+config.getFileName());
+   // Check ancestors, but the explicit configured folder may be created during deployment.
+   Path root=destination(g,prefix+"/animations/ped.ifp").getParent().getParent();
+   if(Files.exists(root,LinkOption.NOFOLLOW_LINKS)&&!GamePaths.directory(root))return Xki.none("AssetsPath не является доступной папкой: "+root);
+   // The verified build scans AssetsPath recursively, including PNG. TexturePath
+   // is not required by its RegisterPngFile handler (some INIs omit that key).
    boolean anim=hasMarker(plugin,"[anim] Registered IFP"),img=hasMarker(plugin,"RegisterImgArchive"),
-      png=hasMarker(plugin,"RegisterPngFile")&&normalizedAssets(textures).equals(expected);
-   return new Xki(anim,img,png,hasMarker(plugin,"RegisterDataFile")&&hasMarker(plugin,"BuildAndMountMergedFiles"),groups);
+      png=hasMarker(plugin,"RegisterPngFile"),data=hasMarker(plugin,"RegisterDataFile")&&hasMarker(plugin,"BuildAndMountMergedFiles");
+   String detail=plugin.getFileName()+" · "+config.getFileName()+" · AssetsPath="+root+" · TexturePath="+(textures==null?"не задан":textures)+" · IMG="+img+", PNG="+png+", IFP="+anim+", DATA="+data;
+   return new Xki(anim,img,png,data,groups,prefix,detail);
  }
  static boolean xkiAnimations(GamePaths g)throws IOException{Xki x=xki(g);return x.anim&&x.group("animations");}
  static boolean hasMarker(Path library,String value)throws IOException{
@@ -83,24 +115,27 @@ final class AmlRoutes {
    java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?<![a-z0-9_.-])([a-z0-9_+.-]+\\.img)(?![a-z0-9_.-])").matcher(n.substring(0,slash));
    String hint=null;while(m.find())hint=m.group(1);return hint;
  }
- static boolean xkiImgPath(String rel){return rel.matches("xkiloader/gmm_[0-9a-f]{24}/[a-z0-9_+.-]+\\.img");}
+ static boolean xkiImgPath(String rel){return xkiPath(rel)&&rel.substring(rel.indexOf('/')+1).matches("gmm_[0-9a-f]{24}/[a-z0-9_+.-]+\\.img");}
  static final Set<String> XKI_DATA=Set.of("handling.cfg","vehicles.ide","peds.ide","weapon.dat","carcols.dat","carmods.dat","object.dat","default.ide","default.dat","pedgrp.dat","cargrp.dat","melee.dat","clothes.dat","shopping.dat","timecyc.dat","timecycp.dat","pedstats.dat","surfinfo.dat","surface.dat","fonts.dat","water.dat","water1.dat","popcycle.dat","plants.dat","procobj.dat","furnitur.dat","colorcycle.dat","statdisp.dat","ar_stats.dat","gtasa_weapon_config.dat");
- static boolean xkiDataPath(String rel){String[] p=rel.split("/");return p.length==4&&p[0].equals("xkiloader")&&p[1].matches("gmm_[0-9a-f]{24}")&&p[2].equals("data")&&XKI_DATA.contains(p[3]);}
- static boolean xkiPath(String rel){return rel.startsWith("xkiloader/");}
+ static boolean xkiDataPath(String rel){String[] p=rel.split("/");return p.length==4&&XKI_ROOTS.contains(p[0])&&p[1].matches("gmm_[0-9a-f]{24}")&&p[2].equals("data")&&XKI_DATA.contains(p[3]);}
+ static boolean xkiPath(String rel){int i=rel.indexOf('/');return i>0&&XKI_ROOTS.contains(rel.substring(0,i));}
+ static boolean xkiAnimPath(String rel){return xkiPath(rel)&&rel.split("/").length==3&&rel.split("/")[1].equals("animations");}
+ static boolean xkiTexturePath(String rel){return xkiPath(rel)&&rel.split("/").length==3&&rel.split("/")[1].equals("textures");}
+ static boolean pngName(String leaf){return leaf.matches("[a-z0-9_+ .-]+\\.png")&&!leaf.startsWith(" ")&&!leaf.startsWith(".");}
  static String xkiFolder(String title){return "gmm_"+AutoVersions.hex(AutoVersions.sha().digest(title.toLowerCase(Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.UTF_8))).substring(0,24);}
  static void requireXki(GamePaths g,Collection<String> paths)throws IOException{
    if(paths.stream().noneMatch(AmlRoutes::xkiPath))return;
    Xki x=xki(g);for(String rel:paths)if(xkiPath(rel)){
      String group=rel.split("/")[1];
-     boolean good=xkiImgPath(rel)?x.img:xkiDataPath(rel)?x.data:rel.startsWith(XKI_ANIM)?x.anim:rel.startsWith(XKI_TEXTURES)&&x.textures;
-     if(!good||!x.group(group))throw new IOException("XkiLoader: поддержка/папка отключена или путь изменён: "+rel);
+     boolean good=xkiImgPath(rel)?x.img:xkiDataPath(rel)?x.data:xkiAnimPath(rel)?x.anim:xkiTexturePath(rel)&&x.textures;
+     if(!rel.startsWith(x.prefix+"/")||!good||!x.group(group))throw new IOException("XkiLoader: поддержка/папка отключена или путь изменён: "+rel);
    }
  }
  static String route(String raw,GamePaths g,boolean xki)throws IOException{
    if(!ModEngine.extension(raw).equals("ifp"))return route(raw);
    if(!ifpSource(raw))return null;
    String n=ModEngine.safePath(raw),leaf=n.substring(n.lastIndexOf('/')+1).toLowerCase(Locale.ROOT);
-   if(xki)return XKI_ANIM+leaf;
+   if(xki)return xki(g).prefix+"/animations/"+leaf;
    // Never create a speculative animation path when the loader is missing.
    if(leaf.equals("ped.ifp")&&Files.isRegularFile(destination(g,"files/anim/ped.ifp"),LinkOption.NOFOLLOW_LINKS))return "files/anim/ped.ifp";
    return null; // Remaining IFP files must match an existing external IMG entry.
@@ -141,7 +176,7 @@ final class AmlRoutes {
    if(p[0].equals("mods"))ok=p.length==2&&nativeName(leaf);
    else if(p[0].equals("cleo"))ok=p.length==2&&CleoManager.TYPES.contains(ext);
    else if(p[0].equals("configs"))ok=Set.of("ini","cfg","txt","json","xml","dat","bin","png").contains(ext);
-   else if(p[0].equals("xkiloader"))ok=xkiImgPath(rel)||xkiDataPath(rel)||p.length==3&&((p[1].equals("animations")&&leaf.matches("[a-z0-9_+.-]+\\.ifp"))||(p[1].equals("textures")&&leaf.matches("[a-z0-9_+.-]+\\.png")));
+   else if(XKI_ROOTS.contains(p[0]))ok=xkiImgPath(rel)||xkiDataPath(rel)||p.length==3&&((p[1].equals("animations")&&leaf.matches("[a-z0-9_+.-]+\\.ifp"))||(p[1].equals("textures")&&pngName(leaf)));
    else if(p[0].equals("files")){
      if(p.length==2)ok=leaf.equalsIgnoreCase("fastman92limitAdjuster_GTASA.ini")||leaf.equalsIgnoreCase("Adjustable.cfg");
      else if(FOLDERS.contains(p[1].toLowerCase(Locale.ROOT)))ok=EXT.contains(ext)||p[1].equals("f92plugins")&&p.length==3&&nativeName(leaf);
@@ -155,13 +190,13 @@ final class AmlRoutes {
    if(CleoManager.TYPES.contains(ext)&&rel.startsWith("cleo/")&&Files.size(file)>CleoManager.LIMIT)throw new IOException("Лимит CLEO 16 МБ");
    if(ext.equals("img")){try(RandomAccessFile f=new RandomAccessFile(file.toFile(),"r")){if(xkiImgPath(rel))ImgEditor.loaderEntries(f);else ImgImport.table(f);}}
    if(ImgEditor.supported(rel))ImgEditor.validate(file.toFile(),rel);
-   if(rel.startsWith(XKI_TEXTURES)){byte[] h;try(InputStream in=Files.newInputStream(file)){h=in.readNBytes(24);}
+   if(xkiTexturePath(rel)){byte[] h;try(InputStream in=Files.newInputStream(file)){h=in.readNBytes(24);}
      if(h.length<24||!Arrays.equals(Arrays.copyOf(h,8),new byte[]{(byte)137,80,78,71,13,10,26,10})||!new String(h,12,4,java.nio.charset.StandardCharsets.US_ASCII).equals("IHDR"))throw new IOException("Некорректный PNG: "+rel);
      java.nio.ByteBuffer b=java.nio.ByteBuffer.wrap(h);if(b.getInt(16)<=0||b.getInt(20)<=0||b.getInt(16)>16384||b.getInt(20)>16384)throw new IOException("Недопустимые размеры PNG: "+rel);
    }
  }
  static Path destination(GamePaths g,String rel)throws IOException{
-   validate(rel);String[] p=rel.split("/",2);Path base=p[0].equals("cleo")?g.cleo:g.root.resolve(p[0]);
+   validate(rel);String[] p=rel.split("/",2);Path base=p[0].equals("cleo")?g.cleo:XKI_ROOTS.contains(p[0])?xkiRoot(g,p[0]):g.root.resolve(p[0]);
    if(!GamePaths.directory(g.root)||!GamePaths.directory(g.files))throw new IOException("Каталог GTA AML недоступен");
    // Validate every existing ancestor, including storage -> Android_unprotected -> root.
    Path start=g.storage, target=base.resolve(p[1]).normalize();

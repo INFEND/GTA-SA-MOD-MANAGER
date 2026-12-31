@@ -26,7 +26,7 @@ final class XkiConflicts {
      try(RandomAccessFile r=new RandomAccessFile(path.toFile(),"r")){
        for(ImgImport.Item item:ImgEditor.loaderEntries(r))addEntry(out,new Entry(id,rel,item.name,path,item.offset,item.size,true));
      }
-   }else if(rel.startsWith(AmlRoutes.XKI_ANIM)||rel.startsWith(AmlRoutes.XKI_TEXTURES)||AmlRoutes.xkiDataPath(rel)){
+   }else if(AmlRoutes.xkiAnimPath(rel)||AmlRoutes.xkiTexturePath(rel)||AmlRoutes.xkiDataPath(rel)){
      addEntry(out,new Entry(id,rel,path.getFileName().toString(),path,0,Files.size(path),false));
    }
  }
@@ -44,16 +44,16 @@ final class XkiConflicts {
  // Scan existing unmanaged Xki mods as read-only conflict sources. They
  // are never disabled by the manager, but conflicting resources are reported.
  static void external(GamePaths g,Map<String,List<AmlDeployment.Member>> active,Set<String> wanted,Map<String,List<Entry>> index)throws IOException{
-   Path root=g.root.resolve("xkiloader");if(wanted.isEmpty()||!GamePaths.directory(root))return;
+   if(wanted.isEmpty())return;
    AmlRoutes.Xki loader;try{loader=AmlRoutes.xki(g);}catch(IOException unavailable){return;}
-   if(!loader.img&&!loader.anim&&!loader.textures&&!loader.data)return;
+   Path root=AmlRoutes.xkiRoot(g,loader.prefix);if(!GamePaths.directory(root)||!loader.img&&!loader.anim&&!loader.textures&&!loader.data)return;
    int count=0;
    try(var walk=Files.walk(root)){for(Path file:(Iterable<Path>)walk::iterator){
      if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))continue;
      if(++count>20000)throw new IOException("Слишком много внешних файлов XkiLoader для проверки конфликтов");
      Path sub=root.relativize(file);String group=sub.getName(0).toString();
      if(group.equalsIgnoreCase("menu")||group.equalsIgnoreCase("imenu")||!loader.group(group)||ImgArchiveEditor.historyPath(sub))continue;
-     String rel="xkiloader/"+sub.toString().replace('\\','/');if(active.containsKey(rel.toLowerCase(Locale.ROOT)))continue;
+     String rel=loader.prefix+"/"+sub.toString().replace('\\','/');if(active.containsKey(rel.toLowerCase(Locale.ROOT)))continue;
      String id="Внешний XkiLoader: "+group,name=file.getFileName().toString(),ext=ModEngine.extension(name);
      if(ext.equals("img")&&loader.img){
        try(RandomAccessFile r=new RandomAccessFile(file.toFile(),"r")){for(ImgImport.Item item:ImgImport.table(r)){
